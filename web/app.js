@@ -36,6 +36,8 @@ let pinnedPreference = loadPinnedPreference();
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
   appTitle.textContent = 'termath Sidecar';
+} else {
+  document.body.classList.add('preview-mode');
 }
 
 applyTheme(themePreference);
