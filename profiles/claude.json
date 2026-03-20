@@ -1,0 +1,5 @@
+{
+  "name": "claude",
+  "noise_markers": [],
+  "max_context_length": 180
+}

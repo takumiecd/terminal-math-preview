@@ -1,0 +1,290 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+PROFILES_DIR="$ROOT/profiles"
+BUILD_DIR="$ROOT/.build"
+MODULE_CACHE="$BUILD_DIR/module-cache"
+SIDECAR_BIN="$BUILD_DIR/termath-sidecar"
+SESSION_DIR="${TERMATH_SESSION_DIR:-$ROOT/session}"
+DEFAULT_PORT="${TERMATH_PORT:-8765}"
+TERMATH_RUN_FIFO=""
+TERMATH_PARSER_PID=""
+
+usage() {
+  cat <<'EOF' >&2
+usage:
+  termath run [--profile NAME] -- COMMAND [args...]
+  termath sidecar [--port PORT] [--theme system|dark|light]
+  termath preview [--port PORT]
+  termath profiles list
+  termath profiles show NAME
+EOF
+}
+
+profile_path_for() {
+  local profile_name="$1"
+  local candidate="$PROFILES_DIR/$profile_name.json"
+
+  if [[ -f "$profile_name" ]]; then
+    echo "$profile_name"
+    return 0
+  fi
+
+  if [[ -f "$candidate" ]]; then
+    echo "$candidate"
+    return 0
+  fi
+
+  echo "Unknown profile: $profile_name" >&2
+  return 2
+}
+
+ensure_session_dir() {
+  mkdir -p "$SESSION_DIR"
+}
+
+server_url_for() {
+  local port="$1"
+  echo "http://127.0.0.1:${port}/web/"
+}
+
+sidecar_url_for() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+  url="$(server_url_for "$port")?mode=sidecar"
+  if [[ -n "$theme" ]]; then
+    url="${url}&theme=${theme}"
+  fi
+  echo "$url"
+}
+
+ensure_preview_server() {
+  local port="$1"
+  local server_log="$SESSION_DIR/preview-server.log"
+  local server_pid_file="$SESSION_DIR/preview-server.pid"
+
+  ensure_session_dir
+
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    return 0
+  fi
+
+  nohup python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT" >"$server_log" 2>&1 &
+  echo $! > "$server_pid_file"
+
+  for _ in {1..50}; do
+    if curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+
+  echo "Preview server failed to start on port $port" >&2
+  return 1
+}
+
+ensure_sidecar_binary() {
+  local source="$ROOT/native/Sidecar.swift"
+
+  mkdir -p "$BUILD_DIR" "$MODULE_CACHE"
+  if [[ ! -x "$SIDECAR_BIN" || "$source" -nt "$SIDECAR_BIN" ]]; then
+    swiftc -module-cache-path "$MODULE_CACHE" -O -framework Cocoa -framework WebKit "$source" -o "$SIDECAR_BIN"
+  fi
+}
+
+start_sidecar() {
+  local port="$1"
+  local theme="${2:-}"
+  local pid_file="$SESSION_DIR/sidecar.pid"
+  local width="${TERMATH_SIDECAR_WIDTH:-420}"
+  local height="${TERMATH_SIDECAR_HEIGHT:-860}"
+  local url
+
+  ensure_session_dir
+  ensure_preview_server "$port"
+  ensure_sidecar_binary
+
+  if [[ -f "$pid_file" ]]; then
+    local existing_pid
+    existing_pid="$(<"$pid_file")"
+    if [[ -n "$existing_pid" ]] && kill -0 "$existing_pid" >/dev/null 2>&1; then
+      echo "Sidecar already running at $(sidecar_url_for "$port" "$theme")"
+      return 0
+    fi
+  fi
+
+  url="$(sidecar_url_for "$port" "$theme")"
+  "$SIDECAR_BIN" --url "$url" --width "$width" --height "$height" >/dev/null 2>&1 &
+  echo $! > "$pid_file"
+  echo "Started sidecar at $url"
+}
+
+preview_command() {
+  local port="$DEFAULT_PORT"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  echo "Serving $ROOT at $(server_url_for "$port")"
+  exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT"
+}
+
+sidecar_command() {
+  local port="$DEFAULT_PORT"
+  local theme="${TERMATH_THEME:-}"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      --theme)
+        theme="$2"
+        shift 2
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  start_sidecar "$port" "$theme"
+}
+
+run_command() {
+  local profile_name="default"
+  local profile_path
+  local raw_log preview_md status_json math_json
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --profile)
+        profile_name="$2"
+        shift 2
+        ;;
+      --)
+        shift
+        break
+        ;;
+      -*)
+        usage
+        return 2
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  if [[ $# -lt 1 ]]; then
+    usage
+    return 2
+  fi
+
+  profile_path="$(profile_path_for "$profile_name")"
+
+  ensure_session_dir
+  TERMATH_RUN_FIFO="$SESSION_DIR/live.pipe"
+  raw_log="$SESSION_DIR/raw.typescript"
+  preview_md="$SESSION_DIR/preview.md"
+  status_json="$SESSION_DIR/status.json"
+  math_json="$SESSION_DIR/math.json"
+
+  rm -f "$TERMATH_RUN_FIFO"
+  mkfifo "$TERMATH_RUN_FIFO"
+  : > "$raw_log"
+
+  cleanup() {
+    local exit_code=$?
+    if [[ -n "$TERMATH_PARSER_PID" ]]; then
+      kill "$TERMATH_PARSER_PID" >/dev/null 2>&1 || true
+      wait "$TERMATH_PARSER_PID" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$TERMATH_RUN_FIFO" ]]; then
+      rm -f "$TERMATH_RUN_FIFO"
+    fi
+    return "$exit_code"
+  }
+  trap cleanup EXIT INT TERM
+
+  python3 "$ROOT/bin/stream_to_markdown.py" "$TERMATH_RUN_FIFO" "$preview_md" "$status_json" "$raw_log" "$math_json" "$profile_path" "$@" &
+  TERMATH_PARSER_PID=$!
+
+  echo "Profile: $profile_name"
+  echo "Live transcript: $preview_md"
+  echo "Math feed: $math_json"
+  echo "Browser preview: $(server_url_for "$DEFAULT_PORT")"
+  echo "Sidecar preview: $(sidecar_url_for "$DEFAULT_PORT")"
+  echo
+
+  script -qF "$TERMATH_RUN_FIFO" "$@"
+}
+
+profiles_command() {
+  local action="${1:-}"
+
+  case "$action" in
+    list)
+      for path in "$PROFILES_DIR"/*.json; do
+        echo "${path:t:r}"
+      done
+      ;;
+    show)
+      if [[ $# -ne 2 ]]; then
+        usage
+        return 2
+      fi
+      cat "$(profile_path_for "$2")"
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+main() {
+  local subcommand="${1:-}"
+
+  if [[ $# -eq 0 ]]; then
+    usage
+    return 2
+  fi
+
+  shift
+  case "$subcommand" in
+    run)
+      run_command "$@"
+      ;;
+    sidecar)
+      sidecar_command "$@"
+      ;;
+    preview)
+      preview_command "$@"
+      ;;
+    profiles)
+      profiles_command "$@"
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+main "$@"

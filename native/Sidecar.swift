@@ -92,7 +92,7 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = []
-        panel.title = "Terminal Math Sidecar"
+        panel.title = "termath Sidecar"
         panel.titlebarAppearsTransparent = false
         panel.titleVisibility = .visible
         panel.toolbarStyle = .unifiedCompact

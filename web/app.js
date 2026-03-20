@@ -35,7 +35,7 @@ let pinnedPreference = loadPinnedPreference();
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
-  appTitle.textContent = 'AI Math Sidecar';
+  appTitle.textContent = 'termath Sidecar';
 }
 
 applyTheme(themePreference);

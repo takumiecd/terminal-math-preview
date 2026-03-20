@@ -1,0 +1,12 @@
+{
+  "name": "codex",
+  "noise_markers": [
+    "›",
+    "·",
+    "Booting MCP",
+    "gpt-",
+    "~/",
+    "/Desktop/"
+  ],
+  "max_context_length": 180
+}

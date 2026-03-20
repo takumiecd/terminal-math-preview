@@ -18,8 +18,8 @@ MATH_PATTERNS = [
     (re.compile(r"\\\([\s\S]+?\\\)"), False),
     (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
 ]
-NOISE_MARKERS = ("›", "·", "Booting MCP", "gpt-", "~/", "/Desktop/")
 ANSI_FRAGMENT_RE = re.compile(r"^\\\[\d{1,3}(;\d{1,3})+")
+DEFAULT_MAX_CONTEXT_LENGTH = 180
 
 
 def strip_escapes(chunk: bytes) -> bytes:
@@ -68,7 +68,23 @@ def transcript_body(text: str) -> str:
     return text.split(marker, 1)[1]
 
 
-def looks_noisy(text: str) -> bool:
+def load_profile(path: Path) -> dict:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    noise_markers = payload.get("noise_markers", [])
+
+    if not isinstance(payload, dict):
+        raise ValueError("profile must be a JSON object")
+    if not isinstance(noise_markers, list):
+        raise ValueError("profile noise_markers must be a JSON array")
+
+    return {
+        "name": str(payload.get("name") or path.stem),
+        "noise_markers": [str(marker) for marker in noise_markers],
+        "max_context_length": int(payload.get("max_context_length", DEFAULT_MAX_CONTEXT_LENGTH)),
+    }
+
+
+def looks_noisy(text: str, profile: dict) -> bool:
     if ANSI_FRAGMENT_RE.match(text):
         return True
 
@@ -78,10 +94,10 @@ def looks_noisy(text: str) -> bool:
     if text.count("\\(") > 1 or text.count("\\)") > 1:
         return True
 
-    return any(marker in text for marker in NOISE_MARKERS)
+    return any(marker in text for marker in profile["noise_markers"])
 
 
-def extract_math_items(text: str) -> list[dict]:
+def extract_math_items(text: str, profile: dict) -> list[dict]:
     text = transcript_body(text)
     matches = []
 
@@ -91,7 +107,7 @@ def extract_math_items(text: str) -> list[dict]:
             if not source:
                 continue
 
-            if looks_noisy(source):
+            if looks_noisy(source, profile):
                 continue
 
             line_start = text.rfind("\n", 0, match.start()) + 1
@@ -100,7 +116,7 @@ def extract_math_items(text: str) -> list[dict]:
                 line_end = len(text)
 
             context = text[line_start:line_end].strip()
-            if not context or looks_noisy(context) or len(context) > 180:
+            if not context or looks_noisy(context, profile) or len(context) > profile["max_context_length"]:
                 context = source
             matches.append(
                 {
@@ -126,10 +142,11 @@ def extract_math_items(text: str) -> list[dict]:
     return trimmed
 
 
-def write_math_feed(path: Path, command: list[str], text: str) -> list[dict]:
-    items = extract_math_items(text)
+def write_math_feed(path: Path, command: list[str], profile: dict, text: str) -> list[dict]:
+    items = extract_math_items(text, profile)
     payload = {
         "command": command,
+        "profile": profile["name"],
         "updated_at": time.time(),
         "item_count": len(items),
         "latest": items[-1] if items else None,
@@ -139,9 +156,12 @@ def write_math_feed(path: Path, command: list[str], text: str) -> list[dict]:
     return items
 
 
-def write_status(path: Path, command: list[str], preview_path: Path, math_path: Path, math_count: int) -> None:
+def write_status(
+    path: Path, command: list[str], profile: dict, preview_path: Path, math_path: Path, math_count: int
+) -> None:
     payload = {
         "command": command,
+        "profile": profile["name"],
         "preview": str(preview_path),
         "math": str(math_path),
         "math_count": math_count,
@@ -151,8 +171,11 @@ def write_status(path: Path, command: list[str], preview_path: Path, math_path: 
 
 
 def main() -> int:
-    if len(sys.argv) < 6:
-        print("usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG MATH_JSON COMMAND...", file=sys.stderr)
+    if len(sys.argv) < 7:
+        print(
+            "usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG MATH_JSON PROFILE_JSON COMMAND...",
+            file=sys.stderr,
+        )
         return 2
 
     fifo_path = Path(sys.argv[1])
@@ -160,17 +183,21 @@ def main() -> int:
     status_path = Path(sys.argv[3])
     raw_log_path = Path(sys.argv[4])
     math_path = Path(sys.argv[5])
-    command = sys.argv[6:]
+    profile_path = Path(sys.argv[6])
+    command = sys.argv[7:]
+    profile = load_profile(profile_path)
 
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     status_path.parent.mkdir(parents=True, exist_ok=True)
     raw_log_path.parent.mkdir(parents=True, exist_ok=True)
     math_path.parent.mkdir(parents=True, exist_ok=True)
 
-    text_state = f"# Live AI Transcript\n\nCommand: `{' '.join(command)}`\n\n---\n\n"
+    text_state = (
+        f"# termath transcript\n\nCommand: `{' '.join(command)}`\n\nProfile: `{profile['name']}`\n\n---\n\n"
+    )
     preview_path.write_text(text_state, encoding="utf-8")
-    write_status(status_path, command, preview_path, math_path, 0)
-    write_math_feed(math_path, command, text_state)
+    write_status(status_path, command, profile, preview_path, math_path, 0)
+    write_math_feed(math_path, command, profile, text_state)
 
     running = True
     pending_cr = False
@@ -196,8 +223,8 @@ def main() -> int:
             text_state, pending_cr = apply_terminal_controls(text_state, decoded, pending_cr)
             normalized = normalize_text(text_state)
             preview_path.write_text(normalized, encoding="utf-8")
-            items = write_math_feed(math_path, command, normalized)
-            write_status(status_path, command, preview_path, math_path, len(items))
+            items = write_math_feed(math_path, command, profile, normalized)
+            write_status(status_path, command, profile, preview_path, math_path, len(items))
 
     if pending_cr:
         newline = text_state.rfind("\n")
@@ -205,8 +232,8 @@ def main() -> int:
 
     normalized = normalize_text(text_state + "\n\n---\n\nSession ended.\n")
     preview_path.write_text(normalized, encoding="utf-8")
-    items = write_math_feed(math_path, command, normalized)
-    write_status(status_path, command, preview_path, math_path, len(items))
+    items = write_math_feed(math_path, command, profile, normalized)
+    write_status(status_path, command, profile, preview_path, math_path, len(items))
     return 0
 
 
