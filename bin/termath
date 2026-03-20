@@ -15,6 +15,7 @@ TERMATH_PARSER_PID=""
 usage() {
   cat <<'EOF' >&2
 usage:
+  termath attach [--surface sidecar|preview] [--profile NAME] [--port PORT] [--theme system|dark|light] [--open window|browser|none] -- COMMAND [args...]
   termath run [--profile NAME] -- COMMAND [args...]
   termath sidecar [--port PORT] [--theme system|dark|light]
   termath preview [--port PORT] [--open window|browser|none] [--theme system|dark|light]
@@ -299,6 +300,89 @@ sidecar_command() {
   start_sidecar "$port" "$theme"
 }
 
+attach_command() {
+  local surface="sidecar"
+  local profile_name="default"
+  local port="$DEFAULT_PORT"
+  local theme="${TERMATH_THEME:-}"
+  local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --surface)
+        surface="$2"
+        shift 2
+        ;;
+      --profile)
+        profile_name="$2"
+        shift 2
+        ;;
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      --theme)
+        theme="$2"
+        shift 2
+        ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --no-open)
+        open_mode="none"
+        shift
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  if [[ $# -lt 1 ]]; then
+    usage
+    return 2
+  fi
+
+  case "$surface" in
+    sidecar)
+      start_sidecar "$port" "$theme"
+      ;;
+    preview)
+      ensure_preview_server "$port"
+      case "$open_mode" in
+        window)
+          start_preview_window "$port" "$theme"
+          ;;
+        browser)
+          if [[ -n "$theme" ]]; then
+            open_browser_url "$(server_url_for "$port")?theme=${theme}"
+          else
+            open_browser_url "$(server_url_for "$port")"
+          fi
+          ;;
+        none)
+          ;;
+        *)
+          echo "Unknown preview open mode: $open_mode" >&2
+          return 2
+          ;;
+      esac
+      ;;
+    *)
+      echo "Unknown attach surface: $surface" >&2
+      return 2
+      ;;
+  esac
+
+  run_command --profile "$profile_name" -- "$@"
+}
+
 run_command() {
   local profile_name="default"
   local profile_path
@@ -401,6 +485,9 @@ main() {
 
   shift
   case "$subcommand" in
+    attach)
+      attach_command "$@"
+      ;;
     run)
       run_command "$@"
       ;;

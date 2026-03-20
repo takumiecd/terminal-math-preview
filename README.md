@@ -14,6 +14,8 @@ terminal while giving you a proper math rendering surface next to it.
 
 ## CLI overview
 
+- `termath attach --surface <sidecar|preview> --profile <name> -- <command> [args...]`
+  Starts a display surface and the wrapped command together.
 - `termath preview`
   Starts the local browser preview server on `127.0.0.1:8765`.
 - `termath sidecar`
@@ -36,7 +38,19 @@ Built-in profiles:
 
 ## Quick start
 
-Start the preview. By default this opens a native macOS window:
+The shortest daily workflow is:
+
+```sh
+./bin/termath attach --surface sidecar --profile codex -- codex
+```
+
+If you want the full preview instead of the math-only sidecar:
+
+```sh
+./bin/termath attach --surface preview --profile codex -- codex
+```
+
+You can still start the preview separately. By default this opens a native macOS window:
 
 ```sh
 ./bin/termath preview
