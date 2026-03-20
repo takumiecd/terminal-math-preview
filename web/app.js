@@ -3,10 +3,8 @@ const mathList = document.getElementById('math-list');
 const statusLine = document.getElementById('status');
 const commandLine = document.getElementById('command');
 const appTitle = document.getElementById('app-title');
+const orderToggle = document.getElementById('order-toggle');
 const themeToggle = document.getElementById('theme-toggle');
-const latestRender = document.getElementById('latest-render');
-const latestSource = document.getElementById('latest-source');
-const latestContext = document.getElementById('latest-context');
 const sidecarHistory = document.getElementById('sidecar-history');
 
 let lastMarkdown = '';
@@ -16,8 +14,11 @@ const params = new URLSearchParams(window.location.search);
 const mode = params.get('mode') === 'sidecar' ? 'sidecar' : 'full';
 const THEME_STORAGE_KEY = 'terminal-math-preview.theme';
 const THEME_ORDER = ['system', 'dark', 'light'];
+const FORMULA_ORDER_STORAGE_KEY = 'terminal-math-preview.formula-order';
+const FORMULA_ORDER_OPTIONS = ['newest', 'oldest'];
 const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 let themePreference = loadThemePreference();
+let formulaOrder = loadFormulaOrder();
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
@@ -40,6 +41,16 @@ if (themeToggle) {
     const currentIndex = THEME_ORDER.indexOf(themePreference);
     const nextPreference = THEME_ORDER[(currentIndex + 1) % THEME_ORDER.length];
     applyTheme(nextPreference);
+  });
+}
+
+if (orderToggle) {
+  orderToggle.addEventListener('click', () => {
+    const currentIndex = FORMULA_ORDER_OPTIONS.indexOf(formulaOrder);
+    const nextOrder = FORMULA_ORDER_OPTIONS[(currentIndex + 1) % FORMULA_ORDER_OPTIONS.length];
+    applyFormulaOrder(nextOrder);
+    lastMathSignature = '';
+    refresh();
   });
 }
 
@@ -79,6 +90,20 @@ function effectiveThemeFor(preference) {
   return preference;
 }
 
+function loadFormulaOrder() {
+  const queryOrder = params.get('order');
+  if (FORMULA_ORDER_OPTIONS.includes(queryOrder)) {
+    return queryOrder;
+  }
+
+  const storedOrder = window.localStorage.getItem(FORMULA_ORDER_STORAGE_KEY);
+  if (FORMULA_ORDER_OPTIONS.includes(storedOrder)) {
+    return storedOrder;
+  }
+
+  return 'newest';
+}
+
 function applyTheme(preference) {
   themePreference = THEME_ORDER.includes(preference) ? preference : 'system';
   const effectiveTheme = effectiveThemeFor(themePreference);
@@ -93,6 +118,22 @@ function applyTheme(preference) {
   }
 }
 
+function applyFormulaOrder(order) {
+  formulaOrder = FORMULA_ORDER_OPTIONS.includes(order) ? order : 'newest';
+  window.localStorage.setItem(FORMULA_ORDER_STORAGE_KEY, formulaOrder);
+
+  if (orderToggle) {
+    const label = formulaOrder === 'newest' ? 'Newest' : 'Oldest';
+    orderToggle.textContent = `Order: ${label}`;
+    orderToggle.title = `Current formula order: ${label.toLowerCase()} first`;
+  }
+}
+
+function orderedItems(items) {
+  const normalized = Array.isArray(items) ? items.slice() : [];
+  return formulaOrder === 'oldest' ? normalized : normalized.reverse();
+}
+
 function renderMathList(items) {
   if (!items.length) {
     mathList.className = 'math-list empty';
@@ -101,9 +142,7 @@ function renderMathList(items) {
   }
 
   mathList.className = 'math-list';
-  mathList.innerHTML = items
-    .slice()
-    .reverse()
+  mathList.innerHTML = orderedItems(items)
     .map(
       (item) => `<div class="math-card">
         <div class="math-source">${escapeHtml(item.source)}</div>
@@ -133,39 +172,21 @@ async function fetchJson(path) {
 }
 
 function renderSidecar(mathPayload) {
-  const latest = mathPayload.latest;
   const items = Array.isArray(mathPayload.items) ? mathPayload.items : [];
 
-  if (!latest) {
-    latestContext.className = 'latest-context empty';
-    latestContext.textContent = 'No formula detected yet.';
-    latestRender.className = 'latest-render empty';
-    latestRender.textContent = 'Waiting for math...';
-    latestSource.textContent = '';
-    sidecarHistory.className = 'sidecar-history empty';
-    sidecarHistory.textContent = 'No history yet.';
-    return;
-  }
-
-  latestContext.className = 'latest-context';
-  latestContext.textContent = latest.context || 'Latest formula';
-  latestRender.className = 'latest-render';
-  latestRender.innerHTML = latest.source;
-  latestSource.textContent = latest.source;
-
-  const historyItems = items.slice(0, -1).slice(-8).reverse();
-  if (!historyItems.length) {
+  if (!items.length) {
     sidecarHistory.className = 'sidecar-history empty';
     sidecarHistory.textContent = 'No history yet.';
     return;
   }
 
   sidecarHistory.className = 'sidecar-history';
-  sidecarHistory.innerHTML = historyItems
+  sidecarHistory.innerHTML = orderedItems(items)
     .map(
       (item) => `<div class="history-card">
         <div class="history-context">${escapeHtml(item.context || 'Formula')}</div>
         <div class="history-render">${item.source}</div>
+        <div class="history-source">${escapeHtml(item.source)}</div>
       </div>`
     )
     .join('');
@@ -197,7 +218,7 @@ async function refresh() {
       renderSidecar(mathPayload);
 
       if (mathJaxReady) {
-        const targets = [mathList, latestRender, sidecarHistory];
+        const targets = [mathList, sidecarHistory];
         if (mode === 'full') {
           targets.unshift(rendered);
         }
@@ -209,5 +230,6 @@ async function refresh() {
   }
 }
 
+applyFormulaOrder(formulaOrder);
 refresh();
 window.setInterval(refresh, 800);

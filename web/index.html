@@ -17,6 +17,9 @@
         <div class="meta">
           <span id="command">No active command</span>
         </div>
+        <button id="order-toggle" class="theme-toggle" type="button" aria-label="Change formula order">
+          Order: Newest
+        </button>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Change theme">
           Theme: System
         </button>
@@ -38,17 +41,8 @@
     </main>
 
     <main id="sidecar-panel" class="sidecar-panel">
-      <section class="panel latest-panel">
-        <div class="panel-title">Latest Formula</div>
-        <div class="latest-panel-body">
-          <div id="latest-context" class="latest-context empty">No formula detected yet.</div>
-          <div id="latest-render" class="latest-render empty">Waiting for math...</div>
-          <div id="latest-source" class="latest-source"></div>
-        </div>
-      </section>
-
       <section class="panel history-panel">
-        <div class="panel-title">Recent Formulas</div>
+        <div class="panel-title">Formulas</div>
         <div id="sidecar-history" class="sidecar-history empty">No history yet.</div>
       </section>
     </main>

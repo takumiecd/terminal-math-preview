@@ -232,39 +232,14 @@ body {
   display: grid;
 }
 
-.latest-panel-body,
 .history-panel .sidecar-history {
   padding: 14px;
 }
 
-.latest-context,
 .history-context {
   color: var(--muted);
   font-size: 0.72rem;
   line-height: 1.4;
-}
-
-.latest-render {
-  margin-top: 10px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--panel-strong);
-  border: 1px solid var(--line);
-  min-height: 116px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow-x: auto;
-  font-size: 1.3rem;
-}
-
-.latest-source {
-  margin-top: 10px;
-  font-family: "SF Mono", "Menlo", "Monaco", monospace;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 .sidecar-history {
@@ -284,8 +259,16 @@ body {
   overflow-x: auto;
 }
 
-.sidecar-mode .history-render,
-.sidecar-mode .latest-render {
+.history-source {
+  margin-top: 8px;
+  font-family: "SF Mono", "Menlo", "Monaco", monospace;
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sidecar-mode .history-render {
   scrollbar-width: thin;
 }
 
