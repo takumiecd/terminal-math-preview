@@ -1,13 +1,16 @@
 :root {
-  color-scheme: light;
-  --bg: #f6f3ea;
-  --panel: rgba(255, 252, 246, 0.9);
-  --line: #d9d0c0;
-  --text: #261f18;
-  --muted: #6f6559;
-  --accent: #a54b21;
-  --accent-soft: #f3d6c9;
-  --shadow: 0 24px 60px rgba(77, 52, 34, 0.12);
+  color-scheme: dark;
+  --bg: #111315;
+  --bg-elevated: #171a1d;
+  --panel: rgba(24, 27, 31, 0.92);
+  --panel-strong: rgba(18, 21, 24, 0.96);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --text: #eceff3;
+  --muted: #9aa3ad;
+  --accent: #d2d7de;
+  --accent-soft: rgba(255, 255, 255, 0.05);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
 }
 
 * {
@@ -18,23 +21,24 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    radial-gradient(circle at top left, rgba(232, 188, 152, 0.45), transparent 32%),
-    radial-gradient(circle at bottom right, rgba(181, 210, 194, 0.4), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 28%),
     var(--bg);
   color: var(--text);
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+  font-family: "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif;
 }
 
 .topbar {
   display: flex;
   justify-content: space-between;
-  gap: 24px;
-  padding: 28px 32px 18px;
+  gap: 16px;
+  padding: 18px 20px 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .topbar h1 {
-  margin: 0 0 8px;
-  font-size: clamp(1.6rem, 1.2rem + 1vw, 2.4rem);
+  margin: 0 0 4px;
+  font-size: 0.96rem;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
@@ -42,14 +46,14 @@ body {
 .meta {
   margin: 0;
   color: var(--muted);
-  font-size: 0.96rem;
+  font-size: 0.78rem;
 }
 
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(300px, 0.9fr);
-  gap: 20px;
-  padding: 0 24px 24px;
+  gap: 14px;
+  padding: 14px;
 }
 
 .hidden {
@@ -58,21 +62,21 @@ body {
 
 .panel {
   background: var(--panel);
-  border: 1px solid rgba(217, 208, 192, 0.9);
-  border-radius: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
   box-shadow: var(--shadow);
   overflow: hidden;
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(10px);
 }
 
 .panel-title {
-  padding: 14px 18px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--line);
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--muted);
 }
 
 .content,
@@ -80,28 +84,29 @@ body {
   min-height: calc(100vh - 180px);
   max-height: calc(100vh - 180px);
   overflow: auto;
-  padding: 22px;
-  line-height: 1.65;
+  padding: 16px;
+  line-height: 1.6;
 }
 
 .content code,
 .math-source {
-  font-family: "SF Mono", "Monaco", "Cascadia Code", monospace;
-  font-size: 0.92rem;
+  font-family: "SF Mono", "Menlo", "Monaco", monospace;
+  font-size: 0.85rem;
 }
 
 .content pre {
-  padding: 14px 16px;
-  border-radius: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
   overflow: auto;
-  background: #f1ece2;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
 }
 
 .content blockquote {
   margin-left: 0;
-  padding-left: 16px;
-  border-left: 4px solid var(--accent-soft);
-  color: #51463b;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
 }
 
 .empty {
@@ -110,18 +115,18 @@ body {
 
 .math-list {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .math-card {
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.55);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .math-source {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   color: var(--muted);
   white-space: pre-wrap;
   word-break: break-word;
@@ -133,30 +138,29 @@ body {
 
 .sidecar-panel {
   display: none;
-  gap: 14px;
-  padding: 0 14px 14px;
+  gap: 10px;
+  padding: 10px;
 }
 
 .sidecar-mode {
   min-width: 320px;
-  background:
-    radial-gradient(circle at top, rgba(232, 188, 152, 0.35), transparent 36%),
-    linear-gradient(180deg, rgba(255, 248, 239, 0.98), rgba(248, 241, 232, 0.98));
+  background: rgba(15, 17, 20, 0.98);
 }
 
 .sidecar-mode .topbar {
-  padding: 18px 18px 12px;
-  gap: 12px;
+  padding: 12px 14px 10px;
+  gap: 8px;
   flex-direction: column;
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .sidecar-mode .topbar h1 {
-  font-size: 1.1rem;
-  margin-bottom: 2px;
+  font-size: 0.85rem;
+  margin-bottom: 0;
 }
 
 .sidecar-mode .meta {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
 }
 
 .sidecar-mode .layout {
@@ -169,34 +173,34 @@ body {
 
 .latest-panel-body,
 .history-panel .sidecar-history {
-  padding: 16px;
+  padding: 14px;
 }
 
 .latest-context,
 .history-context {
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: 0.72rem;
   line-height: 1.4;
 }
 
 .latest-render {
-  margin-top: 14px;
-  padding: 18px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.62);
-  border: 1px solid rgba(217, 208, 192, 0.9);
-  min-height: 124px;
+  margin-top: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  min-height: 116px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow-x: auto;
-  font-size: 1.45rem;
+  font-size: 1.3rem;
 }
 
 .latest-source {
-  margin-top: 12px;
-  font-family: "SF Mono", "Monaco", "Cascadia Code", monospace;
-  font-size: 0.78rem;
+  margin-top: 10px;
+  font-family: "SF Mono", "Menlo", "Monaco", monospace;
+  font-size: 0.72rem;
   color: var(--muted);
   white-space: pre-wrap;
   word-break: break-word;
@@ -204,19 +208,24 @@ body {
 
 .sidecar-history {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .history-card {
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(217, 208, 192, 0.9);
-  background: rgba(255, 255, 255, 0.5);
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .history-render {
   margin-top: 8px;
   overflow-x: auto;
+}
+
+.sidecar-mode .history-render,
+.sidecar-mode .latest-render {
+  scrollbar-width: thin;
 }
 
 @media (max-width: 900px) {
