@@ -141,6 +141,10 @@ Ghostty's AppleScript support was introduced in `1.3.0`.
 - Freeze and copy are intentionally scoped to a single formula so they stay
   fast during long technical conversations.
 
+## Future work
+
+For short notes on likely next extensions, see [ROADMAP.md](./ROADMAP.md).
+
 ## Current limits
 
 - This is a transcript mirror, not a semantic parser for Codex or Claude
