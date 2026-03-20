@@ -86,6 +86,20 @@ To test the setup without an AI CLI:
 ./bin/demo-sidecar
 ```
 
+## Sidecar controls
+
+- Click any formula row to select it.
+- `f`
+  Freeze or unfreeze the selected formula.
+- `y`
+  Copy the selected formula's LaTeX.
+- `c`
+  Copy the selected formula's context line.
+- `↑` / `↓`
+  Move the selection through the visible formula list.
+- Row actions
+  Each formula row exposes `Freeze`, `LaTeX`, and `Context` buttons.
+
 ## Ghostty workflow
 
 If you use Ghostty on macOS, this helper opens a new Ghostty session and starts
@@ -124,6 +138,12 @@ Ghostty's AppleScript support was introduced in `1.3.0`.
   AI-generated LaTeX than terminal-native preview plugins.
 - The sidecar path keeps formulas visible in a floating window so you do not
   need to switch tabs or desktops while staying in Ghostty.
+- Freeze and copy are intentionally scoped to a single formula so they stay
+  fast during long technical conversations.
+
+## Future work
+
+For short notes on likely next extensions, see [ROADMAP.md](./ROADMAP.md).
 
 ## Current limits
 

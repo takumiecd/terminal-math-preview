@@ -18,6 +18,8 @@ MATH_PATTERNS = [
     (re.compile(r"\\\([\s\S]+?\\\)"), False),
     (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
 ]
+NOISE_MARKERS = ("›", "·", "Booting MCP", "gpt-", "~/", "/Desktop/")
+ANSI_FRAGMENT_RE = re.compile(r"^\\\[\d{1,3}(;\d{1,3})+")
 
 
 def strip_escapes(chunk: bytes) -> bytes:
@@ -66,6 +68,19 @@ def transcript_body(text: str) -> str:
     return text.split(marker, 1)[1]
 
 
+def looks_noisy(text: str) -> bool:
+    if ANSI_FRAGMENT_RE.match(text):
+        return True
+
+    if text.count("\\[") > 1 or text.count("\\]") > 1:
+        return True
+
+    if text.count("\\(") > 1 or text.count("\\)") > 1:
+        return True
+
+    return any(marker in text for marker in NOISE_MARKERS)
+
+
 def extract_math_items(text: str) -> list[dict]:
     text = transcript_body(text)
     matches = []
@@ -76,12 +91,17 @@ def extract_math_items(text: str) -> list[dict]:
             if not source:
                 continue
 
+            if looks_noisy(source):
+                continue
+
             line_start = text.rfind("\n", 0, match.start()) + 1
             line_end = text.find("\n", match.end())
             if line_end == -1:
                 line_end = len(text)
 
             context = text[line_start:line_end].strip()
+            if not context or looks_noisy(context) or len(context) > 180:
+                context = source
             matches.append(
                 {
                     "source": source,
@@ -92,17 +112,18 @@ def extract_math_items(text: str) -> list[dict]:
             )
 
     matches.sort(key=lambda item: item["offset"])
-    trimmed = matches[-20:]
-
-    return [
+    enumerated = [
         {
             "id": index + 1,
             "source": item["source"],
             "display": item["display"],
             "context": item["context"],
         }
-        for index, item in enumerate(trimmed)
+        for index, item in enumerate(matches)
     ]
+    trimmed = enumerated[-20:]
+
+    return trimmed
 
 
 def write_math_feed(path: Path, command: list[str], text: str) -> list[dict]:

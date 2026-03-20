@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "bin" / "stream_to_markdown.py"
 
 
-def main() -> int:
+def run_capture(payload: str, command: str = "demo-command") -> tuple[str, dict, dict, str]:
     with tempfile.TemporaryDirectory(prefix="terminal-math-preview-") as tmp:
         tmpdir = Path(tmp)
         fifo = tmpdir / "live.pipe"
@@ -32,35 +32,77 @@ def main() -> int:
                 str(status),
                 str(raw),
                 str(math),
-                "demo-command",
+                command,
             ]
         )
 
         time.sleep(0.2)
-        payload = "\x1b[31mEuler:\x1b[0m $e^{i\\pi}+1=0$\n\n$$\\int_0^1 x^2 \\, dx = 1/3$$\n"
         with fifo.open("w", encoding="utf-8") as handle:
             handle.write(payload)
 
         proc.wait(timeout=5)
 
-        text = preview.read_text(encoding="utf-8")
-        assert "Euler: $e^{i\\pi}+1=0$" in text, text
-        assert "$$\\int_0^1 x^2 \\, dx = 1/3$$" in text, text
-        assert "\x1b[31m" not in text, text
-        assert "Session ended." in text, text
+        return (
+            preview.read_text(encoding="utf-8"),
+            json.loads(status.read_text(encoding="utf-8")),
+            json.loads(math.read_text(encoding="utf-8")),
+            raw.read_text(encoding="utf-8"),
+        )
 
-        status_payload = json.loads(status.read_text(encoding="utf-8"))
-        assert status_payload["command"] == ["demo-command"], status_payload
-        assert status_payload["math_count"] == 2, status_payload
 
-        math_payload = json.loads(math.read_text(encoding="utf-8"))
-        assert math_payload["item_count"] == 2, math_payload
-        assert math_payload["latest"]["source"] == "$$\\int_0^1 x^2 \\, dx = 1/3$$", math_payload
-        assert math_payload["items"][0]["source"] == "$e^{i\\pi}+1=0$", math_payload
+def test_basic_capture() -> None:
+    payload = "\x1b[31mEuler:\x1b[0m $e^{i\\pi}+1=0$\n\n$$\\int_0^1 x^2 \\, dx = 1/3$$\n"
+    text, status_payload, math_payload, raw_text = run_capture(payload)
 
-        raw_text = raw.read_text(encoding="utf-8")
-        assert "\x1b[31m" in raw_text, raw_text
+    assert "Euler: $e^{i\\pi}+1=0$" in text, text
+    assert "$$\\int_0^1 x^2 \\, dx = 1/3$$" in text, text
+    assert "\x1b[31m" not in text, text
+    assert "Session ended." in text, text
 
+    assert status_payload["command"] == ["demo-command"], status_payload
+    assert status_payload["math_count"] == 2, status_payload
+
+    assert math_payload["item_count"] == 2, math_payload
+    assert math_payload["latest"]["id"] == 2, math_payload
+    assert math_payload["latest"]["source"] == "$$\\int_0^1 x^2 \\, dx = 1/3$$", math_payload
+    assert math_payload["items"][0]["id"] == 1, math_payload
+    assert math_payload["items"][0]["source"] == "$e^{i\\pi}+1=0$", math_payload
+
+    assert "\x1b[31m" in raw_text, raw_text
+
+
+def test_stable_ids_survive_trimming() -> None:
+    payload = "".join(f"${i}$\n" for i in range(1, 23))
+    _, status_payload, math_payload, _ = run_capture(payload, command="trim-demo")
+
+    assert status_payload["math_count"] == 20, status_payload
+    assert math_payload["item_count"] == 20, math_payload
+    assert math_payload["items"][0]["id"] == 3, math_payload
+    assert math_payload["items"][0]["source"] == "$3$", math_payload
+    assert math_payload["latest"]["id"] == 22, math_payload
+    assert math_payload["latest"]["source"] == "$22$", math_payload
+
+
+def test_noisy_formula_candidates_are_filtered() -> None:
+    payload = (
+        "\\[\n"
+        "  e^{i\\pi} + 1 = 0\n"
+        "\\]\n"
+        "› Summarize recent commits   gpt-5.4 high · 98% left · ~/Desktop/dev/terminal-math-preview › "
+        "\\[    e^{i\\pi} + 1 = 0   gpt-5.4 high · 98% left · ~/Desktop/dev/terminal-math-preview › \\[\n"
+        "\\[38;2;137;180;250;49mlim_{x \\to 0} \\frac{\\sin x}{x} = 1\n"
+    )
+    _, status_payload, math_payload, _ = run_capture(payload, command="noise-demo")
+
+    assert status_payload["math_count"] == 1, status_payload
+    assert math_payload["item_count"] == 1, math_payload
+    assert math_payload["latest"]["source"] == "\\[\n  e^{i\\pi} + 1 = 0\n\\]", math_payload
+
+
+def main() -> int:
+    test_basic_capture()
+    test_stable_ids_survive_trimming()
+    test_noisy_formula_candidates_are_filtered()
     print("ok")
     return 0
 

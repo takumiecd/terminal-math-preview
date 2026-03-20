@@ -55,6 +55,9 @@ final class SidecarBridge: NSObject, WKScriptMessageHandler {
         case "setPinned":
             guard let pinned = body["pinned"] as? Bool else { return }
             delegate?.setPinned(pinned)
+        case "copyText":
+            guard let text = body["text"] as? String else { return }
+            delegate?.copyText(text)
         default:
             break
         }
@@ -120,6 +123,12 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     func setPinned(_ pinned: Bool) {
         guard let window else { return }
         window.level = pinned ? .floating : .normal
+    }
+
+    func copyText(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
