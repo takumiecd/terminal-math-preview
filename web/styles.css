@@ -1,5 +1,5 @@
-:root {
-  color-scheme: dark;
+:root,
+:root[data-theme='dark'] {
   --bg: #111315;
   --bg-elevated: #171a1d;
   --panel: rgba(24, 27, 31, 0.92);
@@ -11,6 +11,20 @@
   --accent: #d2d7de;
   --accent-soft: rgba(255, 255, 255, 0.05);
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme='light'] {
+  --bg: #f6f7f9;
+  --bg-elevated: #eceff3;
+  --panel: rgba(255, 255, 255, 0.94);
+  --panel-strong: rgba(246, 248, 251, 0.98);
+  --line: rgba(16, 24, 40, 0.09);
+  --line-strong: rgba(16, 24, 40, 0.18);
+  --text: #18202a;
+  --muted: #67707d;
+  --accent: #1f2937;
+  --accent-soft: rgba(16, 24, 40, 0.05);
+  --shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
 }
 
 * {
@@ -30,9 +44,16 @@ body {
 .topbar {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
   gap: 16px;
   padding: 18px 20px 10px;
   border-bottom: 1px solid var(--line);
+}
+
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .topbar h1 {
@@ -47,6 +68,28 @@ body {
   margin: 0;
   color: var(--muted);
   font-size: 0.78rem;
+}
+
+.theme-toggle {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-strong);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.74rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  border-color: var(--muted);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
 }
 
 .layout {
@@ -150,7 +193,9 @@ body {
 .sidecar-mode .topbar {
   padding: 12px 14px 10px;
   gap: 8px;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
   background: rgba(255, 255, 255, 0.02);
 }
 
@@ -159,8 +204,18 @@ body {
   margin-bottom: 0;
 }
 
+.sidecar-mode .topbar-controls {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 .sidecar-mode .meta {
   font-size: 0.72rem;
+}
+
+.sidecar-mode .theme-toggle {
+  font-size: 0.68rem;
+  padding: 5px 8px;
 }
 
 .sidecar-mode .layout {
@@ -237,5 +292,17 @@ body {
   .math-list {
     min-height: 40vh;
     max-height: none;
+  }
+
+  .topbar,
+  .sidecar-mode .topbar {
+    flex-direction: column;
+  }
+
+  .topbar-controls,
+  .sidecar-mode .topbar-controls {
+    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 }

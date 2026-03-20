@@ -3,6 +3,7 @@ const mathList = document.getElementById('math-list');
 const statusLine = document.getElementById('status');
 const commandLine = document.getElementById('command');
 const appTitle = document.getElementById('app-title');
+const themeToggle = document.getElementById('theme-toggle');
 const latestRender = document.getElementById('latest-render');
 const latestSource = document.getElementById('latest-source');
 const latestContext = document.getElementById('latest-context');
@@ -11,12 +12,19 @@ const sidecarHistory = document.getElementById('sidecar-history');
 let lastMarkdown = '';
 let lastMathSignature = '';
 let mathJaxReady = false;
-const mode = new URLSearchParams(window.location.search).get('mode') === 'sidecar' ? 'sidecar' : 'full';
+const params = new URLSearchParams(window.location.search);
+const mode = params.get('mode') === 'sidecar' ? 'sidecar' : 'full';
+const THEME_STORAGE_KEY = 'terminal-math-preview.theme';
+const THEME_ORDER = ['system', 'dark', 'light'];
+const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let themePreference = loadThemePreference();
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
   appTitle.textContent = 'AI Math Sidecar';
 }
+
+applyTheme(themePreference);
 
 window.addEventListener('load', () => {
   const pollMathJax = window.setInterval(() => {
@@ -26,6 +34,64 @@ window.addEventListener('load', () => {
     }
   }, 250);
 });
+
+if (themeToggle) {
+  themeToggle.addEventListener('click', () => {
+    const currentIndex = THEME_ORDER.indexOf(themePreference);
+    const nextPreference = THEME_ORDER[(currentIndex + 1) % THEME_ORDER.length];
+    applyTheme(nextPreference);
+  });
+}
+
+if (mediaQuery.addEventListener) {
+  mediaQuery.addEventListener('change', () => {
+    if (themePreference === 'system') {
+      applyTheme('system');
+    }
+  });
+} else if (mediaQuery.addListener) {
+  mediaQuery.addListener(() => {
+    if (themePreference === 'system') {
+      applyTheme('system');
+    }
+  });
+}
+
+function loadThemePreference() {
+  const queryTheme = params.get('theme');
+  if (THEME_ORDER.includes(queryTheme)) {
+    return queryTheme;
+  }
+
+  const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (THEME_ORDER.includes(storedTheme)) {
+    return storedTheme;
+  }
+
+  return 'system';
+}
+
+function effectiveThemeFor(preference) {
+  if (preference === 'system') {
+    return mediaQuery.matches ? 'dark' : 'light';
+  }
+
+  return preference;
+}
+
+function applyTheme(preference) {
+  themePreference = THEME_ORDER.includes(preference) ? preference : 'system';
+  const effectiveTheme = effectiveThemeFor(themePreference);
+  document.documentElement.dataset.theme = effectiveTheme;
+  document.documentElement.dataset.themePreference = themePreference;
+  document.documentElement.style.colorScheme = effectiveTheme;
+  window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+
+  if (themeToggle) {
+    themeToggle.textContent = `Theme: ${themePreference[0].toUpperCase()}${themePreference.slice(1)}`;
+    themeToggle.title = `Current theme preference: ${themePreference}`;
+  }
+}
 
 function renderMathList(items) {
   if (!items.length) {
