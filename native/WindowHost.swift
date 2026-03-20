@@ -57,11 +57,11 @@ func parseOptions() -> WindowOptions {
     return WindowOptions(url: url, width: width, height: height, title: title, floating: floating)
 }
 
-final class SidecarBridge: NSObject, WKScriptMessageHandler {
+final class WindowBridge: NSObject, WKScriptMessageHandler {
     weak var delegate: WindowAppDelegate?
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "sidecar" else { return }
+        guard message.name == "termathWindow" else { return }
         guard let body = message.body as? [String: Any] else { return }
         guard let type = body["type"] as? String else { return }
 
@@ -81,7 +81,7 @@ final class SidecarBridge: NSObject, WKScriptMessageHandler {
 final class WindowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let options: WindowOptions
     private var window: NSWindow?
-    private var bridge: SidecarBridge?
+    private var bridge: WindowBridge?
 
     init(options: WindowOptions) {
         self.options = options
@@ -131,9 +131,9 @@ final class WindowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
 
         let contentController = WKUserContentController()
-        let bridge = SidecarBridge()
+        let bridge = WindowBridge()
         bridge.delegate = self
-        contentController.add(bridge, name: "sidecar")
+        contentController.add(bridge, name: "termathWindow")
 
         let config = WKWebViewConfiguration()
         config.userContentController = contentController

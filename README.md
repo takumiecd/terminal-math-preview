@@ -4,7 +4,7 @@
 
 `termath` wraps terminal-based AI tools, captures their live PTY output, turns
 LaTeX into a readable math feed, and renders that feed in either a browser
-preview or a native macOS sidecar window.
+preview or a native macOS window.
 
 ## Why this exists
 
@@ -100,7 +100,7 @@ Generic command example:
   without changing the sidecar or web UI.
 - The rendering path uses MathJax because it is more tolerant of varied
   AI-generated LaTeX than terminal-native preview plugins.
-- The native sidecar is a local macOS shell around the same browser-based UI.
+- The native window host is a local macOS shell around the same browser-based UI.
 
 ## Future work
 

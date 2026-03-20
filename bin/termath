@@ -92,7 +92,7 @@ open_browser_url() {
 }
 
 ensure_window_binary() {
-  local source="$ROOT/native/Sidecar.swift"
+  local source="$ROOT/native/WindowHost.swift"
 
   mkdir -p "$BUILD_DIR" "$MODULE_CACHE"
   if [[ ! -x "$WINDOW_BIN" || "$source" -nt "$WINDOW_BIN" ]]; then
