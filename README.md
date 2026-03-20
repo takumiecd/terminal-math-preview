@@ -50,6 +50,12 @@ If you want the full preview instead of the math-only sidecar:
 ./bin/termath attach --surface preview --profile codex -- codex
 ```
 
+If you want the math-only sidecar but prefer the browser surface:
+
+```sh
+./bin/termath attach --surface sidecar --open browser --profile codex -- codex
+```
+
 You can still start the preview separately. By default this opens a native macOS window:
 
 ```sh
@@ -78,6 +84,18 @@ If you want the math-only sidecar:
 
 ```sh
 ./bin/termath sidecar
+```
+
+If you want the sidecar surface in the browser instead:
+
+```sh
+./bin/termath sidecar --open browser
+```
+
+If you only want the sidecar feed server without opening anything:
+
+```sh
+./bin/termath sidecar --open none
 ```
 
 Then, in your terminal:

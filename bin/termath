@@ -17,7 +17,7 @@ usage() {
 usage:
   termath attach [--surface sidecar|preview] [--profile NAME] [--port PORT] [--theme system|dark|light] [--open window|browser|none] -- COMMAND [args...]
   termath run [--profile NAME] -- COMMAND [args...]
-  termath sidecar [--port PORT] [--theme system|dark|light]
+  termath sidecar [--port PORT] [--open window|browser|none] [--theme system|dark|light]
   termath preview [--port PORT] [--open window|browser|none] [--theme system|dark|light]
   termath profiles list
   termath profiles show NAME
@@ -175,6 +175,37 @@ start_sidecar() {
     "true"
 }
 
+sidecar_surface_command() {
+  local port="$1"
+  local open_mode="$2"
+  local theme="${3:-}"
+  local url
+
+  case "$open_mode" in
+    window|browser|none)
+      ;;
+    *)
+      echo "Unknown sidecar open mode: $open_mode" >&2
+      return 2
+      ;;
+  esac
+
+  url="$(sidecar_url_for "$port" "$theme")"
+
+  ensure_preview_server "$port"
+
+  case "$open_mode" in
+    window)
+      start_sidecar "$port" "$theme"
+      ;;
+    browser)
+      open_browser_url "$url"
+      ;;
+    none)
+      ;;
+  esac
+}
+
 start_preview_window() {
   local port="$1"
   local theme="${2:-}"
@@ -278,6 +309,7 @@ preview_command() {
 
 sidecar_command() {
   local port="$DEFAULT_PORT"
+  local open_mode="${TERMATH_SIDECAR_OPEN_MODE:-window}"
   local theme="${TERMATH_THEME:-}"
 
   while [[ $# -gt 0 ]]; do
@@ -285,6 +317,14 @@ sidecar_command() {
       --port)
         port="$2"
         shift 2
+        ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --no-open)
+        open_mode="none"
+        shift
         ;;
       --theme)
         theme="$2"
@@ -297,7 +337,7 @@ sidecar_command() {
     esac
   done
 
-  start_sidecar "$port" "$theme"
+  sidecar_surface_command "$port" "$open_mode" "$theme"
 }
 
 attach_command() {
@@ -351,7 +391,7 @@ attach_command() {
 
   case "$surface" in
     sidecar)
-      start_sidecar "$port" "$theme"
+      sidecar_surface_command "$port" "$open_mode" "$theme"
       ;;
     preview)
       ensure_preview_server "$port"

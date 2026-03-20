@@ -105,6 +105,44 @@ def test_attach_preview_none_writes_session_outputs() -> None:
         assert "$\\sum_{n=1}^{\\infty} 1/n^2 = \\pi^2/6$" in preview, preview
 
 
+def test_attach_sidecar_none_writes_session_outputs() -> None:
+    try:
+        port = free_port()
+    except RuntimeError as error:
+        if str(error) == "socket-bind-unavailable":
+            return
+        raise
+
+    with tempfile.TemporaryDirectory(prefix="termath-attach-sidecar-") as tmp:
+        session_dir = Path(tmp) / "session"
+        env = os.environ.copy()
+        env["TERMATH_SESSION_DIR"] = str(session_dir)
+
+        run_termath(
+            "attach",
+            "--surface",
+            "sidecar",
+            "--port",
+            str(port),
+            "--open",
+            "none",
+            "--profile",
+            "default",
+            "--",
+            "python3",
+            "-c",
+            'print("$\\frac{d}{dx}\\sin x = \\cos x$")',
+            env=env,
+        )
+
+        status = json.loads((session_dir / "status.json").read_text(encoding="utf-8"))
+        math = json.loads((session_dir / "math.json").read_text(encoding="utf-8"))
+
+        assert status["profile"] == "default", status
+        assert math["item_count"] == 1, math
+        assert math["latest"]["source"] == "$\\frac{d}{dx}\\sin x = \\cos x$", math
+
+
 def test_preview_reuses_existing_termath_server() -> None:
     try:
         port = free_port()
@@ -161,6 +199,16 @@ def test_preview_rejects_unknown_open_mode() -> None:
     assert "Unknown preview open mode: weird-mode" in result.stderr, result.stderr
 
 
+def test_sidecar_rejects_unknown_open_mode() -> None:
+    result = subprocess.run(
+        ["zsh", str(TERMATH), "sidecar", "--open", "weird-mode"],
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 2, result.returncode
+    assert "Unknown sidecar open mode: weird-mode" in result.stderr, result.stderr
+
+
 def test_attach_rejects_unknown_surface() -> None:
     result = subprocess.run(
         ["zsh", str(TERMATH), "attach", "--surface", "weird-surface", "--", "python3", "-c", "print(1)"],
@@ -175,9 +223,11 @@ def main() -> int:
     test_profiles_commands()
     test_run_writes_session_outputs()
     test_attach_preview_none_writes_session_outputs()
+    test_attach_sidecar_none_writes_session_outputs()
     test_preview_reuses_existing_termath_server()
     test_preview_fails_when_port_belongs_to_other_process()
     test_preview_rejects_unknown_open_mode()
+    test_sidecar_rejects_unknown_open_mode()
     test_attach_rejects_unknown_surface()
     print("ok")
     return 0
