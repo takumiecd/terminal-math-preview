@@ -213,15 +213,23 @@ body {
 .frozen-slot {
   padding: 12px 14px 0;
   border-bottom: 1px solid var(--line);
+  background: var(--chrome-soft);
 }
 
 .frozen-slot-label {
   margin-bottom: 8px;
-  color: var(--muted);
+  color: var(--text);
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.frozen-slot-note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
 }
 
 .sidecar-history {
@@ -249,13 +257,38 @@ body {
 }
 
 .formula-row.is-frozen .formula-body {
-  background: var(--chrome-soft);
+  border-color: var(--line-strong);
+  background: var(--panel-strong);
 }
 
 .formula-body {
   padding: 10px 12px;
   border: 1px solid transparent;
   border-radius: 10px;
+}
+
+.formula-meta {
+  min-height: 18px;
+  margin-bottom: 4px;
+}
+
+.formula-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.formula-badge.is-frozen {
+  color: var(--text);
+  background: var(--chrome-soft);
 }
 
 .formula-context {
@@ -298,6 +331,16 @@ body {
 
 .formula-action:hover {
   border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.formula-action[data-action='freeze'] {
+  border-color: var(--line-strong);
+}
+
+.formula-action[data-action='freeze'].is-active {
+  border-color: var(--muted);
+  background: var(--chrome-soft);
   color: var(--text);
 }
 

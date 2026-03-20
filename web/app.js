@@ -286,9 +286,10 @@ function toggleFreeze(id) {
 
 function formulaActionsMarkup(item) {
   const freezeLabel = item.id === frozenFormulaId ? 'Unfreeze' : 'Freeze';
+  const freezeClass = item.id === frozenFormulaId ? ' is-active' : '';
   return `
     <div class="formula-actions">
-      <button class="formula-action" type="button" data-action="freeze" data-formula-id="${item.id}">${freezeLabel}</button>
+      <button class="formula-action${freezeClass}" type="button" data-action="freeze" data-formula-id="${item.id}">${freezeLabel}</button>
       <button class="formula-action" type="button" data-action="copy-latex" data-formula-id="${item.id}">LaTeX</button>
       <button class="formula-action" type="button" data-action="copy-context" data-formula-id="${item.id}">Context</button>
     </div>
@@ -298,10 +299,12 @@ function formulaActionsMarkup(item) {
 function formulaRowMarkup(item, { frozen = false } = {}) {
   const selectedClass = item.id === selectedFormulaId ? ' is-selected' : '';
   const frozenClass = frozen ? ' is-frozen' : '';
+  const frozenBadge = frozen ? '<span class="formula-badge is-frozen">Frozen</span>' : '';
 
   return `
     <article class="formula-row${selectedClass}${frozenClass}" data-formula-id="${item.id}" tabindex="0">
       <div class="formula-body">
+        <div class="formula-meta">${frozenBadge}</div>
         <div class="formula-context">${escapeHtml(item.context || 'Formula')}</div>
         <div class="formula-render">${item.source}</div>
         <div class="formula-source">${escapeHtml(item.source)}</div>
@@ -320,7 +323,8 @@ function renderFrozenFormula(target, item) {
 
   target.classList.remove('hidden');
   target.innerHTML = `
-    <div class="frozen-slot-label">Frozen</div>
+    <div class="frozen-slot-label">Frozen Formula</div>
+    <div class="frozen-slot-note">Held above while new formulas continue below.</div>
     ${formulaRowMarkup(item, { frozen: true })}
   `;
 }
@@ -426,11 +430,20 @@ function setupFormulaInteraction(container) {
 function rerenderFormulaPanels() {
   const ordered = orderedItems(currentFormulaItems);
   const frozenItem = frozenFormulaId === null ? null : formulaById(frozenFormulaId);
+  const listItems = frozenItem ? ordered.filter((item) => item.id !== frozenItem.id) : ordered;
 
   renderFrozenFormula(mathFrozen, frozenItem);
   renderFrozenFormula(sidecarFrozen, frozenItem);
-  renderFormulaList(mathList, ordered, 'No math detected yet.');
-  renderFormulaList(sidecarHistory, ordered, 'No history yet.');
+  renderFormulaList(
+    mathList,
+    listItems,
+    frozenItem ? 'No other formulas yet.' : 'No math detected yet.'
+  );
+  renderFormulaList(
+    sidecarHistory,
+    listItems,
+    frozenItem ? 'No other formulas yet.' : 'No history yet.'
+  );
 }
 
 async function typesetFormulaPanels(includeTranscript = false) {

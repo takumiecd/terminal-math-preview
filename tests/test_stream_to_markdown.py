@@ -83,9 +83,26 @@ def test_stable_ids_survive_trimming() -> None:
     assert math_payload["latest"]["source"] == "$22$", math_payload
 
 
+def test_noisy_formula_candidates_are_filtered() -> None:
+    payload = (
+        "\\[\n"
+        "  e^{i\\pi} + 1 = 0\n"
+        "\\]\n"
+        "› Summarize recent commits   gpt-5.4 high · 98% left · ~/Desktop/dev/terminal-math-preview › "
+        "\\[    e^{i\\pi} + 1 = 0   gpt-5.4 high · 98% left · ~/Desktop/dev/terminal-math-preview › \\[\n"
+        "\\[38;2;137;180;250;49mlim_{x \\to 0} \\frac{\\sin x}{x} = 1\n"
+    )
+    _, status_payload, math_payload, _ = run_capture(payload, command="noise-demo")
+
+    assert status_payload["math_count"] == 1, status_payload
+    assert math_payload["item_count"] == 1, math_payload
+    assert math_payload["latest"]["source"] == "\\[\n  e^{i\\pi} + 1 = 0\n\\]", math_payload
+
+
 def main() -> int:
     test_basic_capture()
     test_stable_ids_survive_trimming()
+    test_noisy_formula_candidates_are_filtered()
     print("ok")
     return 0
 
