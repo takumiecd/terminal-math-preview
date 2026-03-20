@@ -62,7 +62,7 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
         let panel = NSPanel(
             contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .utilityWindow, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .resizable, .utilityWindow],
             backing: .buffered,
             defer: false
         )
@@ -71,12 +71,13 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.title = "Terminal Math Sidecar"
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.isMovableByWindowBackground = true
+        panel.titlebarAppearsTransparent = false
+        panel.titleVisibility = .visible
+        panel.toolbarStyle = .unifiedCompact
+        panel.isMovableByWindowBackground = false
+        panel.minSize = NSSize(width: 320, height: 280)
         panel.delegate = self
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
 
         let webView = WKWebView(frame: panel.contentView?.bounds ?? .zero)
         webView.autoresizingMask = [.width, .height]
