@@ -170,7 +170,7 @@ class TerminalScreen:
             self._ensure_position()
 
     def _apply_csi(self, params_text: str, final: str) -> None:
-        params = [int(part) if part else 0 for part in params_text.split(";")] if params_text else []
+        params = self._parse_csi_params(params_text)
         amount = self._csi_param(params, default=1)
 
         if final == "A":
@@ -210,6 +210,26 @@ class TerminalScreen:
             self._delete_lines(amount)
 
         self._ensure_position()
+
+    @staticmethod
+    def _parse_csi_params(params_text: str) -> List[int]:
+        if not params_text:
+            return []
+
+        params = []
+        for part in params_text.split(";"):
+            normalized = part.lstrip("<=>?")
+            if ":" in normalized:
+                normalized = normalized.split(":", 1)[0]
+
+            if not normalized:
+                params.append(0)
+                continue
+
+            match = re.search(r"\d+", normalized)
+            params.append(int(match.group(0)) if match else 0)
+
+        return params
 
     @staticmethod
     def _csi_param(params: List[int], index: int = 0, default: int = 1, zero_is_default: bool = True) -> int:

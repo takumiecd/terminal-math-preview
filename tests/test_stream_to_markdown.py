@@ -116,11 +116,21 @@ def test_math_feed_tracks_current_screen_only() -> None:
     assert math_payload["items"][0]["context"] == "Draft: $x+1$", math_payload
 
 
+def test_private_csi_sequences_do_not_crash_parser() -> None:
+    payload = "\x1b[?2004hAnswer: $x^2$\x1b[?2004l\n"
+    _, status_payload, math_payload, _ = run_capture(payload, command="private-csi-demo")
+
+    assert status_payload["math_count"] == 1, status_payload
+    assert math_payload["item_count"] == 1, math_payload
+    assert math_payload["latest"]["source"] == "$x^2$", math_payload
+
+
 def main() -> int:
     test_basic_capture()
     test_stable_ids_survive_trimming()
     test_noisy_formula_candidates_are_filtered()
     test_math_feed_tracks_current_screen_only()
+    test_private_csi_sequences_do_not_crash_parser()
     print("ok")
     return 0
 
