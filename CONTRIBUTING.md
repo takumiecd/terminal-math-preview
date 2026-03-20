@@ -7,7 +7,7 @@ This project is intentionally small.
 Changes should preserve these constraints:
 
 - keep the core workflow terminal-agnostic
-- treat Ghostty automation as optional integration
+- keep `termath` as the single public CLI entrypoint
 - avoid adding heavy runtime dependencies
 - keep local-first usage working without a build step
 
@@ -22,8 +22,8 @@ python3 tests/test_stream_to_markdown.py
 Manual demo:
 
 ```sh
-./bin/start-preview
-./bin/demo-live
+./bin/termath preview
+./bin/termath run -- python3 -c 'print("$e^{i\\pi}+1=0$")'
 ```
 
 ## Pull requests

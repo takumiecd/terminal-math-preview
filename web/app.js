@@ -27,7 +27,7 @@ const FORMULA_ORDER_STORAGE_KEY = 'terminal-math-preview.formula-order';
 const FORMULA_ORDER_OPTIONS = ['newest', 'oldest'];
 const PIN_STORAGE_KEY = 'terminal-math-preview.sidecar-pinned';
 const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-const nativeSidecarBridge = window.webkit?.messageHandlers?.sidecar ?? null;
+const nativeWindowBridge = window.webkit?.messageHandlers?.termathWindow ?? null;
 
 let themePreference = loadThemePreference();
 let formulaOrder = loadFormulaOrder();
@@ -35,12 +35,14 @@ let pinnedPreference = loadPinnedPreference();
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
-  appTitle.textContent = 'AI Math Sidecar';
+  appTitle.textContent = 'termath Sidecar';
+} else {
+  document.body.classList.add('preview-mode');
 }
 
 applyTheme(themePreference);
 applyFormulaOrder(formulaOrder);
-applyPinnedState(pinnedPreference, { syncNative: Boolean(nativeSidecarBridge) });
+applyPinnedState(pinnedPreference, { syncNative: Boolean(nativeWindowBridge) });
 
 window.addEventListener('load', () => {
   const pollMathJax = window.setInterval(() => {
@@ -239,8 +241,8 @@ function applyPinnedState(pinned, { syncNative }) {
     pinToggle.classList.toggle('is-active', pinnedPreference);
   }
 
-  if (syncNative && nativeSidecarBridge) {
-    nativeSidecarBridge.postMessage({
+  if (syncNative && nativeWindowBridge) {
+    nativeWindowBridge.postMessage({
       type: 'setPinned',
       pinned: pinnedPreference
     });
@@ -353,8 +355,8 @@ async function copyTextToClipboard(text) {
     }
   }
 
-  if (nativeSidecarBridge) {
-    nativeSidecarBridge.postMessage({
+  if (nativeWindowBridge) {
+    nativeWindowBridge.postMessage({
       type: 'copyText',
       text
     });

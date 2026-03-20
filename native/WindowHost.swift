@@ -2,17 +2,21 @@ import AppKit
 import Foundation
 import WebKit
 
-struct SidecarOptions {
+struct WindowOptions {
     let url: URL
     let width: CGFloat
     let height: CGFloat
+    let title: String
+    let floating: Bool
 }
 
-func parseOptions() -> SidecarOptions {
+func parseOptions() -> WindowOptions {
     let args = CommandLine.arguments
     var urlString = "http://127.0.0.1:8765/web/?mode=sidecar"
     var width: CGFloat = 420
     var height: CGFloat = 860
+    var title = "termath Sidecar"
+    var floating = true
 
     var index = 1
     while index < args.count {
@@ -32,6 +36,16 @@ func parseOptions() -> SidecarOptions {
             index += 2
             continue
         }
+        if arg == "--title", index + 1 < args.count {
+            title = args[index + 1]
+            index += 2
+            continue
+        }
+        if arg == "--floating", index + 1 < args.count {
+            floating = args[index + 1] == "true"
+            index += 2
+            continue
+        }
         index += 1
     }
 
@@ -40,14 +54,14 @@ func parseOptions() -> SidecarOptions {
         exit(2)
     }
 
-    return SidecarOptions(url: url, width: width, height: height)
+    return WindowOptions(url: url, width: width, height: height, title: title, floating: floating)
 }
 
-final class SidecarBridge: NSObject, WKScriptMessageHandler {
-    weak var delegate: SidecarAppDelegate?
+final class WindowBridge: NSObject, WKScriptMessageHandler {
+    weak var delegate: WindowAppDelegate?
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "sidecar" else { return }
+        guard message.name == "termathWindow" else { return }
         guard let body = message.body as? [String: Any] else { return }
         guard let type = body["type"] as? String else { return }
 
@@ -64,12 +78,12 @@ final class SidecarBridge: NSObject, WKScriptMessageHandler {
     }
 }
 
-final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let options: SidecarOptions
-    private var window: NSPanel?
-    private var bridge: SidecarBridge?
+final class WindowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let options: WindowOptions
+    private var window: NSWindow?
+    private var bridge: WindowBridge?
 
-    init(options: SidecarOptions) {
+    init(options: WindowOptions) {
         self.options = options
     }
 
@@ -82,41 +96,62 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             y: max(screenFrame.minY + 24, screenFrame.maxY - height - 24)
         )
 
-        let panel = NSPanel(
-            contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
-            styleMask: [.titled, .closable, .resizable, .utilityWindow],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = []
-        panel.title = "Terminal Math Sidecar"
-        panel.titlebarAppearsTransparent = false
-        panel.titleVisibility = .visible
-        panel.toolbarStyle = .unifiedCompact
-        panel.isMovableByWindowBackground = false
-        panel.minSize = NSSize(width: 320, height: 280)
-        panel.delegate = self
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        let styleMask: NSWindow.StyleMask = options.floating
+            ? [.titled, .closable, .resizable, .utilityWindow]
+            : [.titled, .closable, .resizable, .miniaturizable]
+
+        let window: NSWindow = options.floating
+            ? NSPanel(
+                contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
+                styleMask: styleMask,
+                backing: .buffered,
+                defer: false
+            )
+            : NSWindow(
+                contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
+                styleMask: styleMask,
+                backing: .buffered,
+                defer: false
+            )
+
+        window.level = options.floating ? .floating : .normal
+        window.collectionBehavior = []
+        window.title = options.title
+        window.titlebarAppearsTransparent = false
+        window.titleVisibility = .visible
+        window.toolbarStyle = .unifiedCompact
+        window.isMovableByWindowBackground = false
+        window.minSize = NSSize(width: 320, height: 280)
+        window.delegate = self
+
+        if let panel = window as? NSPanel {
+            panel.isFloatingPanel = true
+            panel.hidesOnDeactivate = false
+            panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        }
 
         let contentController = WKUserContentController()
-        let bridge = SidecarBridge()
+        let bridge = WindowBridge()
         bridge.delegate = self
-        contentController.add(bridge, name: "sidecar")
+        contentController.add(bridge, name: "termathWindow")
 
         let config = WKWebViewConfiguration()
         config.userContentController = contentController
 
-        let webView = WKWebView(frame: panel.contentView?.bounds ?? .zero, configuration: config)
+        let webView = WKWebView(frame: window.contentView?.bounds ?? .zero, configuration: config)
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
-        panel.contentView?.addSubview(webView)
+        window.contentView?.addSubview(webView)
         webView.load(URLRequest(url: options.url))
 
-        panel.orderFrontRegardless()
-        window = panel
+        if options.floating {
+            window.setFrameOrigin(origin)
+        } else {
+            window.center()
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.window = window
         self.bridge = bridge
     }
 
@@ -143,6 +178,6 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 let options = parseOptions()
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
-let delegate = SidecarAppDelegate(options: options)
+let delegate = WindowAppDelegate(options: options)
 application.delegate = delegate
 application.run()

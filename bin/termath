@@ -1,0 +1,570 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+PROFILES_DIR="$ROOT/profiles"
+BUILD_DIR="$ROOT/.build"
+MODULE_CACHE="$BUILD_DIR/module-cache"
+WINDOW_BIN="$BUILD_DIR/termath-window"
+SESSION_DIR="${TERMATH_SESSION_DIR:-$ROOT/session}"
+DEFAULT_PORT="${TERMATH_PORT:-8765}"
+TERMATH_RUN_FIFO=""
+TERMATH_PARSER_PID=""
+
+usage() {
+  cat <<'EOF' >&2
+usage:
+  termath attach [--surface sidecar|preview] [--profile NAME] [--port PORT] [--theme system|dark|light] [--open window|browser|none] -- COMMAND [args...]
+  termath run [--profile NAME] -- COMMAND [args...]
+  termath sidecar [--port PORT] [--open window|browser|none] [--theme system|dark|light]
+  termath preview [--port PORT] [--open window|browser|none] [--theme system|dark|light]
+  termath profiles list
+  termath profiles show NAME
+EOF
+}
+
+profile_path_for() {
+  local profile_name="$1"
+  local candidate="$PROFILES_DIR/$profile_name.json"
+
+  if [[ -f "$profile_name" ]]; then
+    echo "$profile_name"
+    return 0
+  fi
+
+  if [[ -f "$candidate" ]]; then
+    echo "$candidate"
+    return 0
+  fi
+
+  echo "Unknown profile: $profile_name" >&2
+  return 2
+}
+
+profile_name_for_command() {
+  local command_name="$1"
+  local candidate="${command_name:t}"
+
+  if [[ -f "$PROFILES_DIR/$candidate.json" ]]; then
+    echo "$candidate"
+    return 0
+  fi
+
+  echo "default"
+}
+
+ensure_session_dir() {
+  mkdir -p "$SESSION_DIR"
+}
+
+port_is_listening() {
+  local port="$1"
+  lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+server_url_for() {
+  local port="$1"
+  echo "http://127.0.0.1:${port}/web/"
+}
+
+sidecar_url_for() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+  url="$(server_url_for "$port")?mode=sidecar"
+  if [[ -n "$theme" ]]; then
+    url="${url}&theme=${theme}"
+  fi
+  echo "$url"
+}
+
+preview_server_responds() {
+  local port="$1"
+  curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1
+}
+
+open_browser_url() {
+  local url="$1"
+
+  if [[ "${TERMATH_OPEN_BROWSER:-1}" == "0" ]]; then
+    return 0
+  fi
+
+  if command -v open >/dev/null 2>&1; then
+    open "$url" >/dev/null 2>&1 || true
+    return 0
+  fi
+
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+    return 0
+  fi
+
+  python3 -m webbrowser "$url" >/dev/null 2>&1 || true
+}
+
+ensure_window_binary() {
+  local source="$ROOT/native/WindowHost.swift"
+
+  mkdir -p "$BUILD_DIR" "$MODULE_CACHE"
+  if [[ ! -x "$WINDOW_BIN" || "$source" -nt "$WINDOW_BIN" ]]; then
+    swiftc -module-cache-path "$MODULE_CACHE" -O -framework Cocoa -framework WebKit "$source" -o "$WINDOW_BIN"
+  fi
+}
+
+ensure_preview_server() {
+  local port="$1"
+  local server_log="$SESSION_DIR/preview-server.log"
+  local server_pid_file="$SESSION_DIR/preview-server.pid"
+
+  ensure_session_dir
+
+  if port_is_listening "$port"; then
+    if preview_server_responds "$port"; then
+      return 0
+    fi
+    echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
+    return 1
+  fi
+
+  nohup python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT" >"$server_log" 2>&1 &
+  echo $! > "$server_pid_file"
+
+  for _ in {1..50}; do
+    if preview_server_responds "$port"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+
+  echo "Preview server failed to start on port $port" >&2
+  return 1
+}
+
+start_native_window() {
+  local kind="$1"
+  local url="$2"
+  local pid_file="$3"
+  local width="$4"
+  local height="$5"
+  local title="$6"
+  local floating="$7"
+
+  ensure_session_dir
+  ensure_window_binary
+
+  if [[ -f "$pid_file" ]]; then
+    local existing_pid
+    existing_pid="$(<"$pid_file")"
+    if [[ -n "$existing_pid" ]] && kill -0 "$existing_pid" >/dev/null 2>&1; then
+      echo "${kind} window already running at $url"
+      return 0
+    fi
+  fi
+
+  "$WINDOW_BIN" --url "$url" --width "$width" --height "$height" --title "$title" --floating "$floating" >/dev/null 2>&1 &
+  echo $! > "$pid_file"
+  echo "Started ${kind} window at $url"
+}
+
+start_sidecar() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+
+  ensure_session_dir
+  ensure_preview_server "$port"
+
+  url="$(sidecar_url_for "$port" "$theme")"
+  start_native_window \
+    "sidecar" \
+    "$url" \
+    "$SESSION_DIR/sidecar.pid" \
+    "${TERMATH_SIDECAR_WIDTH:-420}" \
+    "${TERMATH_SIDECAR_HEIGHT:-860}" \
+    "termath Sidecar" \
+    "true"
+}
+
+sidecar_surface_command() {
+  local port="$1"
+  local open_mode="$2"
+  local theme="${3:-}"
+  local url
+
+  case "$open_mode" in
+    window|browser|none)
+      ;;
+    *)
+      echo "Unknown sidecar open mode: $open_mode" >&2
+      return 2
+      ;;
+  esac
+
+  url="$(sidecar_url_for "$port" "$theme")"
+
+  ensure_preview_server "$port"
+
+  case "$open_mode" in
+    window)
+      start_sidecar "$port" "$theme"
+      ;;
+    browser)
+      open_browser_url "$url"
+      ;;
+    none)
+      ;;
+  esac
+}
+
+start_preview_window() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+
+  ensure_session_dir
+  ensure_preview_server "$port"
+
+  url="$(server_url_for "$port")"
+  if [[ -n "$theme" ]]; then
+    url="${url}?theme=${theme}"
+  fi
+  start_native_window \
+    "preview" \
+    "$url" \
+    "$SESSION_DIR/preview-window.pid" \
+    "${TERMATH_PREVIEW_WIDTH:-1180}" \
+    "${TERMATH_PREVIEW_HEIGHT:-860}" \
+    "termath Preview" \
+    "false"
+}
+
+preview_command() {
+  local port="$DEFAULT_PORT"
+  local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
+  local theme="${TERMATH_THEME:-}"
+  local url
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --theme)
+        theme="$2"
+        shift
+        shift
+        ;;
+      --no-open)
+        open_mode="none"
+        shift
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  url="$(server_url_for "$port")"
+
+  case "$open_mode" in
+    window|browser|none)
+      ;;
+    *)
+      echo "Unknown preview open mode: $open_mode" >&2
+      return 2
+      ;;
+  esac
+
+  if port_is_listening "$port"; then
+    if preview_server_responds "$port"; then
+      echo "Preview already available at $url"
+    else
+      echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
+      return 1
+    fi
+  else
+    echo "Serving $ROOT at $url"
+  fi
+
+  case "$open_mode" in
+    window)
+      start_preview_window "$port" "$theme"
+      return 0
+      ;;
+    browser)
+      ensure_preview_server "$port"
+      if [[ -n "$theme" ]]; then
+        open_browser_url "${url}?theme=${theme}"
+      else
+        open_browser_url "$url"
+      fi
+      return 0
+      ;;
+    none)
+      ;;
+  esac
+
+  if port_is_listening "$port"; then
+    return 0
+  fi
+
+  exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT"
+}
+
+sidecar_command() {
+  local port="$DEFAULT_PORT"
+  local open_mode="${TERMATH_SIDECAR_OPEN_MODE:-window}"
+  local theme="${TERMATH_THEME:-}"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --no-open)
+        open_mode="none"
+        shift
+        ;;
+      --theme)
+        theme="$2"
+        shift 2
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  sidecar_surface_command "$port" "$open_mode" "$theme"
+}
+
+attach_command() {
+  local surface="sidecar"
+  local profile_name=""
+  local port="$DEFAULT_PORT"
+  local theme="${TERMATH_THEME:-}"
+  local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --surface)
+        surface="$2"
+        shift 2
+        ;;
+      --profile)
+        profile_name="$2"
+        shift 2
+        ;;
+      --port)
+        port="$2"
+        shift 2
+        ;;
+      --theme)
+        theme="$2"
+        shift 2
+        ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --no-open)
+        open_mode="none"
+        shift
+        ;;
+      --)
+        shift
+        break
+        ;;
+      *)
+        usage
+        return 2
+        ;;
+    esac
+  done
+
+  if [[ $# -lt 1 ]]; then
+    usage
+    return 2
+  fi
+
+  if [[ -z "$profile_name" ]]; then
+    profile_name="$(profile_name_for_command "$1")"
+  fi
+
+  case "$surface" in
+    sidecar)
+      sidecar_surface_command "$port" "$open_mode" "$theme"
+      ;;
+    preview)
+      ensure_preview_server "$port"
+      case "$open_mode" in
+        window)
+          start_preview_window "$port" "$theme"
+          ;;
+        browser)
+          if [[ -n "$theme" ]]; then
+            open_browser_url "$(server_url_for "$port")?theme=${theme}"
+          else
+            open_browser_url "$(server_url_for "$port")"
+          fi
+          ;;
+        none)
+          ;;
+        *)
+          echo "Unknown preview open mode: $open_mode" >&2
+          return 2
+          ;;
+      esac
+      ;;
+    *)
+      echo "Unknown attach surface: $surface" >&2
+      return 2
+      ;;
+  esac
+
+  run_command --profile "$profile_name" -- "$@"
+}
+
+run_command() {
+  local profile_name=""
+  local profile_path
+  local raw_log preview_md status_json math_json
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --profile)
+        profile_name="$2"
+        shift 2
+        ;;
+      --)
+        shift
+        break
+        ;;
+      -*)
+        usage
+        return 2
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  if [[ $# -lt 1 ]]; then
+    usage
+    return 2
+  fi
+
+  if [[ -z "$profile_name" ]]; then
+    profile_name="$(profile_name_for_command "$1")"
+  fi
+
+  profile_path="$(profile_path_for "$profile_name")"
+
+  ensure_session_dir
+  TERMATH_RUN_FIFO="$SESSION_DIR/live.pipe"
+  raw_log="$SESSION_DIR/raw.typescript"
+  preview_md="$SESSION_DIR/preview.md"
+  status_json="$SESSION_DIR/status.json"
+  math_json="$SESSION_DIR/math.json"
+
+  rm -f "$TERMATH_RUN_FIFO"
+  mkfifo "$TERMATH_RUN_FIFO"
+  : > "$raw_log"
+
+  cleanup() {
+    local exit_code=$?
+    if [[ -n "$TERMATH_PARSER_PID" ]]; then
+      kill "$TERMATH_PARSER_PID" >/dev/null 2>&1 || true
+      wait "$TERMATH_PARSER_PID" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$TERMATH_RUN_FIFO" ]]; then
+      rm -f "$TERMATH_RUN_FIFO"
+    fi
+    return "$exit_code"
+  }
+  trap cleanup EXIT INT TERM
+
+  python3 "$ROOT/bin/stream_to_markdown.py" "$TERMATH_RUN_FIFO" "$preview_md" "$status_json" "$raw_log" "$math_json" "$profile_path" "$@" &
+  TERMATH_PARSER_PID=$!
+
+  echo "Profile: $profile_name"
+  echo "Live transcript: $preview_md"
+  echo "Math feed: $math_json"
+  echo "Browser preview: $(server_url_for "$DEFAULT_PORT")"
+  echo "Sidecar preview: $(sidecar_url_for "$DEFAULT_PORT")"
+  echo
+
+  script -qF "$TERMATH_RUN_FIFO" "$@"
+}
+
+profiles_command() {
+  local action="${1:-}"
+
+  case "$action" in
+    list)
+      for path in "$PROFILES_DIR"/*.json; do
+        echo "${path:t:r}"
+      done
+      ;;
+    show)
+      if [[ $# -ne 2 ]]; then
+        usage
+        return 2
+      fi
+      cat "$(profile_path_for "$2")"
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+main() {
+  local subcommand="${1:-}"
+
+  if [[ $# -eq 0 ]]; then
+    usage
+    return 2
+  fi
+
+  shift
+  case "$subcommand" in
+    attach)
+      attach_command "$@"
+      ;;
+    run)
+      run_command "$@"
+      ;;
+    sidecar)
+      sidecar_command "$@"
+      ;;
+    preview)
+      preview_command "$@"
+      ;;
+    profiles)
+      profiles_command "$@"
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+main "$@"

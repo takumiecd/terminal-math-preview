@@ -1,4 +1,0 @@
-#!/bin/zsh
-
-set -euo pipefail
-"${0:A:h}/ai-live" codex "$@"

@@ -91,8 +91,8 @@ Potential improvements:
 Potential improvements:
 
 - remember per-display position
-- snap beside Ghostty more reliably
-- optional "follow current Ghostty window" mode on macOS
+- snap beside the active terminal window more reliably
+- optional "follow current terminal window" mode on macOS
 
 ### More CLI integrations
 
@@ -109,7 +109,7 @@ These ideas are intentionally not priorities right now:
 - true terminal-native LaTeX rendering
 - heavy semantic parsing of AI conversations
 - cloud sync or shared backend infrastructure
-- turning the Ghostty automation into a Ghostty-specific plugin dependency
+- terminal-app-specific plugin dependencies
 
 ## Guiding principle
 

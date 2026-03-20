@@ -1,5 +1,0 @@
-#!/bin/zsh
-
-set -euo pipefail
-"${0:A:h}/start-sidecar"
-exec "${0:A:h}/demo-live"

@@ -10,9 +10,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "bin" / "stream_to_markdown.py"
+PROFILES = ROOT / "profiles"
 
 
-def run_capture(payload: str, command: str = "demo-command") -> tuple[str, dict, dict, str]:
+def run_capture(payload: str, command: str = "demo-command", profile_name: str = "default") -> tuple[str, dict, dict, str]:
     with tempfile.TemporaryDirectory(prefix="terminal-math-preview-") as tmp:
         tmpdir = Path(tmp)
         fifo = tmpdir / "live.pipe"
@@ -20,6 +21,7 @@ def run_capture(payload: str, command: str = "demo-command") -> tuple[str, dict,
         status = tmpdir / "status.json"
         raw = tmpdir / "raw.log"
         math = tmpdir / "math.json"
+        profile = PROFILES / f"{profile_name}.json"
 
         os.mkfifo(fifo)
 
@@ -32,6 +34,7 @@ def run_capture(payload: str, command: str = "demo-command") -> tuple[str, dict,
                 str(status),
                 str(raw),
                 str(math),
+                str(profile),
                 command,
             ]
         )
@@ -60,8 +63,10 @@ def test_basic_capture() -> None:
     assert "Session ended." in text, text
 
     assert status_payload["command"] == ["demo-command"], status_payload
+    assert status_payload["profile"] == "default", status_payload
     assert status_payload["math_count"] == 2, status_payload
 
+    assert math_payload["profile"] == "default", math_payload
     assert math_payload["item_count"] == 2, math_payload
     assert math_payload["latest"]["id"] == 2, math_payload
     assert math_payload["latest"]["source"] == "$$\\int_0^1 x^2 \\, dx = 1/3$$", math_payload
@@ -92,9 +97,11 @@ def test_noisy_formula_candidates_are_filtered() -> None:
         "\\[    e^{i\\pi} + 1 = 0   gpt-5.4 high · 98% left · ~/Desktop/dev/terminal-math-preview › \\[\n"
         "\\[38;2;137;180;250;49mlim_{x \\to 0} \\frac{\\sin x}{x} = 1\n"
     )
-    _, status_payload, math_payload, _ = run_capture(payload, command="noise-demo")
+    _, status_payload, math_payload, _ = run_capture(payload, command="noise-demo", profile_name="codex")
 
+    assert status_payload["profile"] == "codex", status_payload
     assert status_payload["math_count"] == 1, status_payload
+    assert math_payload["profile"] == "codex", math_payload
     assert math_payload["item_count"] == 1, math_payload
     assert math_payload["latest"]["source"] == "\\[\n  e^{i\\pi} + 1 = 0\n\\]", math_payload
 
