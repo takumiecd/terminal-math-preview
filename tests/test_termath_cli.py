@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -25,6 +26,13 @@ def free_port() -> int:
         except PermissionError:
             raise RuntimeError("socket-bind-unavailable")
         return int(sock.getsockname()[1])
+
+
+def make_named_command(directory: Path, name: str, body: str) -> Path:
+    command_path = directory / name
+    command_path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    command_path.chmod(command_path.stat().st_mode | stat.S_IXUSR)
+    return command_path
 
 
 def test_profiles_commands() -> None:
@@ -66,6 +74,26 @@ def test_run_writes_session_outputs() -> None:
         assert math["latest"]["source"] == "$e^{i\\pi}+1=0$", math
 
 
+def test_run_uses_matching_profile_name_implicitly() -> None:
+    with tempfile.TemporaryDirectory(prefix="termath-auto-profile-") as tmp:
+        tmpdir = Path(tmp)
+        session_dir = tmpdir / "session"
+        make_named_command(tmpdir, "codex", "printf '%s\\n' '$e^{i\\\\pi}+1=0$'")
+
+        env = os.environ.copy()
+        env["TERMATH_SESSION_DIR"] = str(session_dir)
+        env["PATH"] = f"{tmpdir}:{env['PATH']}"
+
+        run_termath("run", "--", "codex", env=env)
+
+        status = json.loads((session_dir / "status.json").read_text(encoding="utf-8"))
+        math = json.loads((session_dir / "math.json").read_text(encoding="utf-8"))
+
+        assert status["profile"] == "codex", status
+        assert math["profile"] == "codex", math
+        assert math["item_count"] == 1, math
+
+
 def test_attach_preview_none_writes_session_outputs() -> None:
     try:
         port = free_port()
@@ -103,6 +131,44 @@ def test_attach_preview_none_writes_session_outputs() -> None:
         assert status["profile"] == "default", status
         assert math["item_count"] == 1, math
         assert "$\\sum_{n=1}^{\\infty} 1/n^2 = \\pi^2/6$" in preview, preview
+
+
+def test_attach_uses_matching_profile_name_implicitly() -> None:
+    try:
+        port = free_port()
+    except RuntimeError as error:
+        if str(error) == "socket-bind-unavailable":
+            return
+        raise
+
+    with tempfile.TemporaryDirectory(prefix="termath-attach-auto-profile-") as tmp:
+        tmpdir = Path(tmp)
+        session_dir = tmpdir / "session"
+        make_named_command(tmpdir, "codex", "printf '%s\\n' '$\\\\int_0^1 x^2 \\\\, dx = 1/3$'")
+
+        env = os.environ.copy()
+        env["TERMATH_SESSION_DIR"] = str(session_dir)
+        env["PATH"] = f"{tmpdir}:{env['PATH']}"
+
+        run_termath(
+            "attach",
+            "--surface",
+            "preview",
+            "--port",
+            str(port),
+            "--open",
+            "none",
+            "--",
+            "codex",
+            env=env,
+        )
+
+        status = json.loads((session_dir / "status.json").read_text(encoding="utf-8"))
+        math = json.loads((session_dir / "math.json").read_text(encoding="utf-8"))
+
+        assert status["profile"] == "codex", status
+        assert math["profile"] == "codex", math
+        assert math["item_count"] == 1, math
 
 
 def test_attach_sidecar_none_writes_session_outputs() -> None:
@@ -222,7 +288,9 @@ def test_attach_rejects_unknown_surface() -> None:
 def main() -> int:
     test_profiles_commands()
     test_run_writes_session_outputs()
+    test_run_uses_matching_profile_name_implicitly()
     test_attach_preview_none_writes_session_outputs()
+    test_attach_uses_matching_profile_name_implicitly()
     test_attach_sidecar_none_writes_session_outputs()
     test_preview_reuses_existing_termath_server()
     test_preview_fails_when_port_belongs_to_other_process()

@@ -15,13 +15,13 @@ terminal while giving you a proper math rendering surface next to it.
 ## CLI overview
 
 - `termath attach --surface <sidecar|preview> --profile <name> -- <command> [args...]`
-  Starts a display surface and the wrapped command together.
+  Starts a display surface and the wrapped command together. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
 - `termath preview`
   Starts the local browser preview server on `127.0.0.1:8765`.
 - `termath sidecar`
   Starts the native macOS sidecar window and ensures the preview server is available.
 - `termath run --profile <name> -- <command> [args...]`
-  Wraps an AI CLI or any other command in PTY capture and updates the live transcript.
+  Wraps an AI CLI or any other command in PTY capture and updates the live transcript. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
 - `termath profiles list`
   Lists built-in profiles.
 - `termath profiles show <name>`
@@ -41,13 +41,13 @@ Built-in profiles:
 The shortest daily workflow is:
 
 ```sh
-./bin/termath attach --surface sidecar --profile codex -- codex
+./bin/termath attach -- codex
 ```
 
 If you want the full preview instead of the math-only sidecar:
 
 ```sh
-./bin/termath attach --surface preview --profile codex -- codex
+./bin/termath attach --surface preview -- codex
 ```
 
 If you want the math-only sidecar but prefer the browser surface:
@@ -77,7 +77,7 @@ If you only want the server without opening anything:
 Then run a wrapped command:
 
 ```sh
-./bin/termath run --profile codex -- codex
+./bin/termath run -- codex
 ```
 
 If you want the math-only sidecar:
@@ -101,7 +101,7 @@ If you only want the sidecar feed server without opening anything:
 Then, in your terminal:
 
 ```sh
-./bin/termath run --profile codex -- codex
+./bin/termath run -- codex
 ```
 
 Generic command example:
