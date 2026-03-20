@@ -187,8 +187,7 @@ body {
 
 .sidecar-panel {
   display: none;
-  gap: 10px;
-  padding: 10px;
+  padding: 2px 0 0;
 }
 
 .sidecar-mode {
@@ -229,11 +228,7 @@ body {
 }
 
 .sidecar-mode .sidecar-panel {
-  display: grid;
-}
-
-.history-panel .sidecar-history {
-  padding: 14px;
+  display: block;
 }
 
 .history-context {
@@ -244,23 +239,29 @@ body {
 
 .sidecar-history {
   display: grid;
-  gap: 8px;
+  gap: 0;
+  padding: 0 14px 12px;
 }
 
 .history-card {
-  padding: 10px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--chrome-soft);
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+
+.history-card:first-child {
+  border-top: 0;
+  padding-top: 6px;
 }
 
 .history-render {
-  margin-top: 8px;
+  margin-top: 6px;
   overflow-x: auto;
 }
 
 .history-source {
-  margin-top: 8px;
+  margin-top: 6px;
   font-family: "SF Mono", "Menlo", "Monaco", monospace;
   font-size: 0.7rem;
   color: var(--muted);
