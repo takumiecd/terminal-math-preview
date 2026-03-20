@@ -36,7 +36,7 @@ Built-in profiles:
 
 ## Quick start
 
-Start the browser preview:
+Start the browser preview. This opens the browser automatically:
 
 ```sh
 ./bin/termath preview

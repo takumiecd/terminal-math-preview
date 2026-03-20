@@ -79,7 +79,7 @@ def test_preview_reuses_existing_termath_server() -> None:
         stderr=subprocess.DEVNULL,
     )
     try:
-        result = run_termath("preview", "--port", str(port))
+        result = run_termath("preview", "--port", str(port), "--no-open")
         assert f"Preview already available at http://127.0.0.1:{port}/web/" in result.stdout, result.stdout
     finally:
         server.terminate()
@@ -101,7 +101,7 @@ def test_preview_fails_when_port_belongs_to_other_process() -> None:
         )
         try:
             result = subprocess.run(
-                ["zsh", str(TERMATH), "preview", "--port", str(port)],
+                ["zsh", str(TERMATH), "preview", "--port", str(port), "--no-open"],
                 text=True,
                 capture_output=True,
             )

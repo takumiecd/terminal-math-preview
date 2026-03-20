@@ -17,7 +17,7 @@ usage() {
 usage:
   termath run [--profile NAME] -- COMMAND [args...]
   termath sidecar [--port PORT] [--theme system|dark|light]
-  termath preview [--port PORT]
+  termath preview [--port PORT] [--no-open]
   termath profiles list
   termath profiles show NAME
 EOF
@@ -69,6 +69,26 @@ sidecar_url_for() {
 preview_server_responds() {
   local port="$1"
   curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1
+}
+
+open_url() {
+  local url="$1"
+
+  if [[ "${TERMATH_OPEN_BROWSER:-1}" == "0" ]]; then
+    return 0
+  fi
+
+  if command -v open >/dev/null 2>&1; then
+    open "$url" >/dev/null 2>&1 || true
+    return 0
+  fi
+
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 || true
+    return 0
+  fi
+
+  python3 -m webbrowser "$url" >/dev/null 2>&1 || true
 }
 
 ensure_preview_server() {
@@ -138,12 +158,18 @@ start_sidecar() {
 
 preview_command() {
   local port="$DEFAULT_PORT"
+  local should_open="1"
+  local url
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --port)
         port="$2"
         shift 2
+        ;;
+      --no-open)
+        should_open="0"
+        shift
         ;;
       *)
         usage
@@ -152,16 +178,24 @@ preview_command() {
     esac
   done
 
+  url="$(server_url_for "$port")"
+
   if port_is_listening "$port"; then
     if preview_server_responds "$port"; then
-      echo "Preview already available at $(server_url_for "$port")"
+      echo "Preview already available at $url"
+      if [[ "$should_open" == "1" ]]; then
+        open_url "$url"
+      fi
       return 0
     fi
     echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
     return 1
   fi
 
-  echo "Serving $ROOT at $(server_url_for "$port")"
+  echo "Serving $ROOT at $url"
+  if [[ "$should_open" == "1" ]]; then
+    open_url "$url"
+  fi
   exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT"
 }
 
