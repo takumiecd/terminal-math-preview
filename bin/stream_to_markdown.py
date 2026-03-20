@@ -92,17 +92,18 @@ def extract_math_items(text: str) -> list[dict]:
             )
 
     matches.sort(key=lambda item: item["offset"])
-    trimmed = matches[-20:]
-
-    return [
+    enumerated = [
         {
             "id": index + 1,
             "source": item["source"],
             "display": item["display"],
             "context": item["context"],
         }
-        for index, item in enumerate(trimmed)
+        for index, item in enumerate(matches)
     ]
+    trimmed = enumerated[-20:]
+
+    return trimmed
 
 
 def write_math_feed(path: Path, command: list[str], text: str) -> list[dict]:
