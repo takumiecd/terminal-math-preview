@@ -43,9 +43,28 @@ func parseOptions() -> SidecarOptions {
     return SidecarOptions(url: url, width: width, height: height)
 }
 
+final class SidecarBridge: NSObject, WKScriptMessageHandler {
+    weak var delegate: SidecarAppDelegate?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "sidecar" else { return }
+        guard let body = message.body as? [String: Any] else { return }
+        guard let type = body["type"] as? String else { return }
+
+        switch type {
+        case "setPinned":
+            guard let pinned = body["pinned"] as? Bool else { return }
+            delegate?.setPinned(pinned)
+        default:
+            break
+        }
+    }
+}
+
 final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let options: SidecarOptions
     private var window: NSPanel?
+    private var bridge: SidecarBridge?
 
     init(options: SidecarOptions) {
         self.options = options
@@ -69,7 +88,7 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.collectionBehavior = []
         panel.title = "Terminal Math Sidecar"
         panel.titlebarAppearsTransparent = false
         panel.titleVisibility = .visible
@@ -79,7 +98,15 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.delegate = self
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
 
-        let webView = WKWebView(frame: panel.contentView?.bounds ?? .zero)
+        let contentController = WKUserContentController()
+        let bridge = SidecarBridge()
+        bridge.delegate = self
+        contentController.add(bridge, name: "sidecar")
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = contentController
+
+        let webView = WKWebView(frame: panel.contentView?.bounds ?? .zero, configuration: config)
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
         panel.contentView?.addSubview(webView)
@@ -87,6 +114,12 @@ final class SidecarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
         panel.orderFrontRegardless()
         window = panel
+        self.bridge = bridge
+    }
+
+    func setPinned(_ pinned: Bool) {
+        guard let window else { return }
+        window.level = pinned ? .floating : .normal
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

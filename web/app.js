@@ -4,6 +4,7 @@ const statusLine = document.getElementById('status');
 const commandLine = document.getElementById('command');
 const appTitle = document.getElementById('app-title');
 const orderToggle = document.getElementById('order-toggle');
+const pinToggle = document.getElementById('pin-toggle');
 const themeToggle = document.getElementById('theme-toggle');
 const sidecarHistory = document.getElementById('sidecar-history');
 
@@ -16,9 +17,12 @@ const THEME_STORAGE_KEY = 'terminal-math-preview.theme';
 const THEME_ORDER = ['system', 'dark', 'light'];
 const FORMULA_ORDER_STORAGE_KEY = 'terminal-math-preview.formula-order';
 const FORMULA_ORDER_OPTIONS = ['newest', 'oldest'];
+const PIN_STORAGE_KEY = 'terminal-math-preview.sidecar-pinned';
 const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const nativeSidecarBridge = window.webkit?.messageHandlers?.sidecar ?? null;
 let themePreference = loadThemePreference();
 let formulaOrder = loadFormulaOrder();
+let pinnedPreference = loadPinnedPreference();
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
@@ -26,6 +30,7 @@ if (mode === 'sidecar') {
 }
 
 applyTheme(themePreference);
+applyPinnedState(pinnedPreference, { syncNative: false });
 
 window.addEventListener('load', () => {
   const pollMathJax = window.setInterval(() => {
@@ -51,6 +56,12 @@ if (orderToggle) {
     applyFormulaOrder(nextOrder);
     lastMathSignature = '';
     refresh();
+  });
+}
+
+if (pinToggle) {
+  pinToggle.addEventListener('click', () => {
+    applyPinnedState(!pinnedPreference, { syncNative: true });
   });
 }
 
@@ -104,6 +115,26 @@ function loadFormulaOrder() {
   return 'newest';
 }
 
+function loadPinnedPreference() {
+  const queryPinned = params.get('pinned');
+  if (queryPinned === 'true') {
+    return true;
+  }
+  if (queryPinned === 'false') {
+    return false;
+  }
+
+  const storedPinned = window.localStorage.getItem(PIN_STORAGE_KEY);
+  if (storedPinned === 'true') {
+    return true;
+  }
+  if (storedPinned === 'false') {
+    return false;
+  }
+
+  return true;
+}
+
 function applyTheme(preference) {
   themePreference = THEME_ORDER.includes(preference) ? preference : 'system';
   const effectiveTheme = effectiveThemeFor(themePreference);
@@ -126,6 +157,24 @@ function applyFormulaOrder(order) {
     const label = formulaOrder === 'newest' ? 'Newest' : 'Oldest';
     orderToggle.textContent = `Order: ${label}`;
     orderToggle.title = `Current formula order: ${label.toLowerCase()} first`;
+  }
+}
+
+function applyPinnedState(pinned, { syncNative }) {
+  pinnedPreference = Boolean(pinned);
+  window.localStorage.setItem(PIN_STORAGE_KEY, String(pinnedPreference));
+
+  if (pinToggle) {
+    pinToggle.textContent = `Pin: ${pinnedPreference ? 'On' : 'Off'}`;
+    pinToggle.title = pinnedPreference ? 'Always on top is enabled' : 'Always on top is disabled';
+    pinToggle.classList.toggle('is-active', pinnedPreference);
+  }
+
+  if (syncNative && nativeSidecarBridge) {
+    nativeSidecarBridge.postMessage({
+      type: 'setPinned',
+      pinned: pinnedPreference
+    });
   }
 }
 
