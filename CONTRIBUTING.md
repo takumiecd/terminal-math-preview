@@ -1,0 +1,33 @@
+# Contributing
+
+## Scope
+
+This project is intentionally small.
+
+Changes should preserve these constraints:
+
+- keep the core workflow terminal-agnostic
+- treat Ghostty automation as optional integration
+- avoid adding heavy runtime dependencies
+- keep local-first usage working without a build step
+
+## Development
+
+Run the parser smoke test:
+
+```sh
+python3 tests/test_stream_to_markdown.py
+```
+
+Manual demo:
+
+```sh
+./bin/start-preview
+./bin/demo-live
+```
+
+## Pull requests
+
+- Keep patches focused.
+- Update `README.md` when user-facing behavior changes.
+- Add or adjust tests when parser behavior changes.

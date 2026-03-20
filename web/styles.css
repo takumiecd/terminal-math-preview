@@ -1,0 +1,140 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f3ea;
+  --panel: rgba(255, 252, 246, 0.9);
+  --line: #d9d0c0;
+  --text: #261f18;
+  --muted: #6f6559;
+  --accent: #a54b21;
+  --accent-soft: #f3d6c9;
+  --shadow: 0 24px 60px rgba(77, 52, 34, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(232, 188, 152, 0.45), transparent 32%),
+    radial-gradient(circle at bottom right, rgba(181, 210, 194, 0.4), transparent 28%),
+    var(--bg);
+  color: var(--text);
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 32px 18px;
+}
+
+.topbar h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.6rem, 1.2rem + 1vw, 2.4rem);
+  letter-spacing: 0.02em;
+}
+
+.topbar p,
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.96rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 0.9fr);
+  gap: 20px;
+  padding: 0 24px 24px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid rgba(217, 208, 192, 0.9);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  backdrop-filter: blur(14px);
+}
+
+.panel-title {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.content,
+.math-list {
+  min-height: calc(100vh - 180px);
+  max-height: calc(100vh - 180px);
+  overflow: auto;
+  padding: 22px;
+  line-height: 1.65;
+}
+
+.content code,
+.math-source {
+  font-family: "SF Mono", "Monaco", "Cascadia Code", monospace;
+  font-size: 0.92rem;
+}
+
+.content pre {
+  padding: 14px 16px;
+  border-radius: 14px;
+  overflow: auto;
+  background: #f1ece2;
+}
+
+.content blockquote {
+  margin-left: 0;
+  padding-left: 16px;
+  border-left: 4px solid var(--accent-soft);
+  color: #51463b;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.math-list {
+  display: grid;
+  gap: 14px;
+}
+
+.math-card {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.math-source {
+  margin-bottom: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.math-render {
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .content,
+  .math-list {
+    min-height: 40vh;
+    max-height: none;
+  }
+}
