@@ -19,6 +19,7 @@ def main() -> int:
         preview = tmpdir / "preview.md"
         status = tmpdir / "status.json"
         raw = tmpdir / "raw.log"
+        math = tmpdir / "math.json"
 
         os.mkfifo(fifo)
 
@@ -30,6 +31,7 @@ def main() -> int:
                 str(preview),
                 str(status),
                 str(raw),
+                str(math),
                 "demo-command",
             ]
         )
@@ -49,6 +51,12 @@ def main() -> int:
 
         status_payload = json.loads(status.read_text(encoding="utf-8"))
         assert status_payload["command"] == ["demo-command"], status_payload
+        assert status_payload["math_count"] == 2, status_payload
+
+        math_payload = json.loads(math.read_text(encoding="utf-8"))
+        assert math_payload["item_count"] == 2, math_payload
+        assert math_payload["latest"]["source"] == "$$\\int_0^1 x^2 \\, dx = 1/3$$", math_payload
+        assert math_payload["items"][0]["source"] == "$e^{i\\pi}+1=0$", math_payload
 
         raw_text = raw.read_text(encoding="utf-8")
         assert "\x1b[31m" in raw_text, raw_text

@@ -12,6 +12,12 @@ CSI_RE = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 OSC_RE = re.compile(rb"\x1b\].*?(?:\x07|\x1b\\)", re.DOTALL)
 DCS_RE = re.compile(rb"\x1bP.*?\x1b\\", re.DOTALL)
 SINGLE_ESC_RE = re.compile(rb"\x1b[@-Z\\-_]")
+MATH_PATTERNS = [
+    (re.compile(r"\$\$[\s\S]+?\$\$"), True),
+    (re.compile(r"\\\[[\s\S]+?\\\]"), True),
+    (re.compile(r"\\\([\s\S]+?\\\)"), False),
+    (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
+]
 
 
 def strip_escapes(chunk: bytes) -> bytes:
@@ -53,33 +59,97 @@ def normalize_text(text: str) -> str:
     return text
 
 
-def write_status(path: Path, command: list[str], preview_path: Path) -> None:
+def transcript_body(text: str) -> str:
+    marker = "\n\n---\n\n"
+    if marker not in text:
+        return text
+    return text.split(marker, 1)[1]
+
+
+def extract_math_items(text: str) -> list[dict]:
+    text = transcript_body(text)
+    matches = []
+
+    for pattern, display in MATH_PATTERNS:
+        for match in pattern.finditer(text):
+            source = match.group(0).strip()
+            if not source:
+                continue
+
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            line_end = text.find("\n", match.end())
+            if line_end == -1:
+                line_end = len(text)
+
+            context = text[line_start:line_end].strip()
+            matches.append(
+                {
+                    "source": source,
+                    "display": display,
+                    "context": context,
+                    "offset": match.start(),
+                }
+            )
+
+    matches.sort(key=lambda item: item["offset"])
+    trimmed = matches[-20:]
+
+    return [
+        {
+            "id": index + 1,
+            "source": item["source"],
+            "display": item["display"],
+            "context": item["context"],
+        }
+        for index, item in enumerate(trimmed)
+    ]
+
+
+def write_math_feed(path: Path, command: list[str], text: str) -> list[dict]:
+    items = extract_math_items(text)
+    payload = {
+        "command": command,
+        "updated_at": time.time(),
+        "item_count": len(items),
+        "latest": items[-1] if items else None,
+        "items": items,
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    return items
+
+
+def write_status(path: Path, command: list[str], preview_path: Path, math_path: Path, math_count: int) -> None:
     payload = {
         "command": command,
         "preview": str(preview_path),
+        "math": str(math_path),
+        "math_count": math_count,
         "updated_at": time.time(),
     }
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
-    if len(sys.argv) < 5:
-        print("usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG COMMAND...", file=sys.stderr)
+    if len(sys.argv) < 6:
+        print("usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG MATH_JSON COMMAND...", file=sys.stderr)
         return 2
 
     fifo_path = Path(sys.argv[1])
     preview_path = Path(sys.argv[2])
     status_path = Path(sys.argv[3])
     raw_log_path = Path(sys.argv[4])
-    command = sys.argv[5:]
+    math_path = Path(sys.argv[5])
+    command = sys.argv[6:]
 
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     status_path.parent.mkdir(parents=True, exist_ok=True)
     raw_log_path.parent.mkdir(parents=True, exist_ok=True)
+    math_path.parent.mkdir(parents=True, exist_ok=True)
 
     text_state = f"# Live AI Transcript\n\nCommand: `{' '.join(command)}`\n\n---\n\n"
     preview_path.write_text(text_state, encoding="utf-8")
-    write_status(status_path, command, preview_path)
+    write_status(status_path, command, preview_path, math_path, 0)
+    write_math_feed(math_path, command, text_state)
 
     running = True
     pending_cr = False
@@ -103,15 +173,19 @@ def main() -> int:
             cleaned = strip_escapes(chunk)
             decoded = cleaned.decode("utf-8", errors="ignore")
             text_state, pending_cr = apply_terminal_controls(text_state, decoded, pending_cr)
-            preview_path.write_text(normalize_text(text_state), encoding="utf-8")
-            write_status(status_path, command, preview_path)
+            normalized = normalize_text(text_state)
+            preview_path.write_text(normalized, encoding="utf-8")
+            items = write_math_feed(math_path, command, normalized)
+            write_status(status_path, command, preview_path, math_path, len(items))
 
     if pending_cr:
         newline = text_state.rfind("\n")
         text_state = "" if newline == -1 else text_state[: newline + 1]
 
-    preview_path.write_text(normalize_text(text_state + "\n\n---\n\nSession ended.\n"), encoding="utf-8")
-    write_status(status_path, command, preview_path)
+    normalized = normalize_text(text_state + "\n\n---\n\nSession ended.\n")
+    preview_path.write_text(normalized, encoding="utf-8")
+    items = write_math_feed(math_path, command, normalized)
+    write_status(status_path, command, preview_path, math_path, len(items))
     return 0
 
 

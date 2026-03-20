@@ -1,14 +1,15 @@
 # terminal-math-preview
 
 `terminal-math-preview` is a small local tool for people who talk to AI coding
-agents in a terminal and want LaTeX to become readable immediately.
+agents in a terminal and want LaTeX to become readable immediately, without
+switching away from the terminal.
 
 It is optimized for `Ghostty`, but the core workflow is terminal-agnostic:
 
 1. run `codex` or `claude` normally in a real terminal
 2. mirror the PTY output into a sanitized Markdown transcript
-3. render that transcript in a browser with MathJax
-4. keep a separate panel of detected equations for quick scanning
+3. extract the formulas into a sidecar feed
+4. render that feed in a browser or a small always-on-top native sidecar window
 
 ## Why this exists
 
@@ -27,21 +28,35 @@ terminal-native LaTeX rendering.
   Runs `codex` under PTY capture and updates the live transcript.
 - `bin/claude-live`
   Runs `claude` under PTY capture and updates the live transcript.
+- `bin/codex-sidecar`
+  Starts the sidecar window and then runs `codex` with live capture.
+- `bin/claude-sidecar`
+  Starts the sidecar window and then runs `claude` with live capture.
 - `bin/demo-live`
   Feeds a short fake AI session so anyone can test the preview without Codex or Claude.
+- `bin/demo-sidecar`
+  Starts the sidecar and feeds a short fake AI session.
+- `bin/start-sidecar`
+  Starts the native macOS sidecar shell and ensures the local preview server is running.
 - `bin/ghostty-preview-layout`
   macOS helper that opens Ghostty, starts the preview server, launches the AI
   CLI, and opens the browser preview.
+- `bin/ghostty-sidecar-layout`
+  macOS helper that opens Ghostty and starts a sidecar-first AI session.
 - `session/preview.md`
   Sanitized live transcript generated at runtime.
+- `session/math.json`
+  Extracted formula feed used by the sidecar UI.
 - `session/raw.typescript`
   Raw terminal transcript generated at runtime.
+- `native/Sidecar.swift`
+  Lightweight macOS native shell that hosts the sidecar UI in a floating window.
 - `web/`
   Static browser UI that renders Markdown plus MathJax.
 
 ## Quick start
 
-Start the preview server:
+If you want the full transcript in a browser:
 
 ```sh
 ./bin/start-preview
@@ -53,40 +68,46 @@ Open the preview:
 http://127.0.0.1:8765/web/
 ```
 
-In another terminal:
+If you want the no-context-switch workflow, use the sidecar launchers:
 
 ```sh
-./bin/codex-live
+./bin/codex-sidecar
 ```
 
 Or:
 
 ```sh
-./bin/claude-live
+./bin/claude-sidecar
 ```
 
 To test the setup without an AI CLI:
 
 ```sh
-./bin/demo-live
+./bin/demo-sidecar
 ```
 
 ## Ghostty workflow
 
-If you use Ghostty on macOS, this helper opens a two-terminal layout and the
-browser preview:
+If you use Ghostty on macOS, this helper opens a new Ghostty session and starts
+the sidecar-first workflow:
 
 ```sh
-./bin/ghostty-preview-layout codex
+./bin/ghostty-sidecar-layout codex
 ```
 
 Or:
 
 ```sh
-./bin/ghostty-preview-layout claude
+./bin/ghostty-sidecar-layout claude
 ```
 
 Or test the layout without an AI CLI:
+
+```sh
+./bin/ghostty-sidecar-layout demo
+```
+
+The older browser-preview helper is still available:
 
 ```sh
 ./bin/ghostty-preview-layout demo
@@ -99,15 +120,17 @@ Ghostty's AppleScript support was introduced in `1.3.0`.
 
 - The capture path uses `script -F` so the AI CLI stays interactive while the
   transcript is mirrored live.
-- The rendering path is browser-based because MathJax is more tolerant of
-  varied AI-generated LaTeX than terminal-native preview plugins.
-- The UI shows both the rendered transcript and a math-only panel so formulas
-  are easy to find during long conversations.
+- The rendering path uses MathJax because it is more tolerant of varied
+  AI-generated LaTeX than terminal-native preview plugins.
+- The sidecar path keeps formulas visible in a floating window so you do not
+  need to switch tabs or desktops while staying in Ghostty.
 
 ## Current limits
 
 - This is a transcript mirror, not a semantic parser for Codex or Claude
   conversations. Terminal chrome can still leak into the transcript.
+- The native sidecar shell is macOS-specific because it is built on AppKit and
+  WebKit.
 - Ghostty integration is optional automation, not a plugin. The core tool
   should stay standalone and portable.
 - The Ghostty helper assumes a macOS install of `Ghostty.app`.

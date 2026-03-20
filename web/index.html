@@ -10,7 +10,7 @@
   <body>
     <header class="topbar">
       <div>
-        <h1>AI Math Live Preview</h1>
+        <h1 id="app-title">AI Math Live Preview</h1>
         <p id="status">Waiting for transcript...</p>
       </div>
       <div class="meta">
@@ -19,16 +19,32 @@
     </header>
 
     <main class="layout">
-      <section class="panel">
+      <section id="transcript-panel" class="panel">
         <div class="panel-title">Rendered Transcript</div>
         <article id="rendered" class="content empty">
           Start the preview server, then launch `codex-live` or `claude-live`.
         </article>
       </section>
 
-      <section class="panel">
+      <section id="math-panel" class="panel">
         <div class="panel-title">Detected Math</div>
         <div id="math-list" class="math-list empty">No math detected yet.</div>
+      </section>
+    </main>
+
+    <main id="sidecar-panel" class="sidecar-panel">
+      <section class="panel latest-panel">
+        <div class="panel-title">Latest Formula</div>
+        <div class="latest-panel-body">
+          <div id="latest-context" class="latest-context empty">No formula detected yet.</div>
+          <div id="latest-render" class="latest-render empty">Waiting for math...</div>
+          <div id="latest-source" class="latest-source"></div>
+        </div>
+      </section>
+
+      <section class="panel history-panel">
+        <div class="panel-title">Recent Formulas</div>
+        <div id="sidecar-history" class="sidecar-history empty">No history yet.</div>
       </section>
     </main>
 

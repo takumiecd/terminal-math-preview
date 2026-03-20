@@ -13,7 +13,9 @@ FIFO="$SESSION_DIR/live.pipe"
 RAW_LOG="$SESSION_DIR/raw.typescript"
 PREVIEW_MD="$SESSION_DIR/preview.md"
 STATUS_JSON="$SESSION_DIR/status.json"
+MATH_JSON="$SESSION_DIR/math.json"
 SERVER_URL="http://127.0.0.1:8765/web/"
+SIDECAR_URL="http://127.0.0.1:8765/web/?mode=sidecar"
 
 mkdir -p "$SESSION_DIR"
 rm -f "$FIFO"
@@ -31,11 +33,12 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-python3 "$ROOT/bin/stream_to_markdown.py" "$FIFO" "$PREVIEW_MD" "$STATUS_JSON" "$RAW_LOG" "$@" &
+python3 "$ROOT/bin/stream_to_markdown.py" "$FIFO" "$PREVIEW_MD" "$STATUS_JSON" "$RAW_LOG" "$MATH_JSON" "$@" &
 PARSER_PID=$!
 
 echo "Live preview source: $PREVIEW_MD"
 echo "Browser preview: $SERVER_URL"
+echo "Sidecar preview: $SIDECAR_URL"
 echo "Raw transcript: $RAW_LOG"
 echo
 

@@ -1,0 +1,7 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+"$ROOT/bin/start-sidecar"
+exec "$ROOT/bin/ai-live" "$@"

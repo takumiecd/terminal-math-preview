@@ -1,0 +1,17 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+AI_CMD="${1:-codex}"
+
+case "$AI_CMD" in
+  codex|claude|demo)
+    ;;
+  *)
+    echo "usage: ghostty-sidecar-layout [codex|claude|demo]" >&2
+    exit 2
+    ;;
+esac
+
+osascript "$ROOT/examples/ghostty_sidecar_layout.applescript" "$ROOT" "$AI_CMD"

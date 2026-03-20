@@ -52,6 +52,10 @@ body {
   padding: 0 24px 24px;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid rgba(217, 208, 192, 0.9);
@@ -124,6 +128,94 @@ body {
 }
 
 .math-render {
+  overflow-x: auto;
+}
+
+.sidecar-panel {
+  display: none;
+  gap: 14px;
+  padding: 0 14px 14px;
+}
+
+.sidecar-mode {
+  min-width: 320px;
+  background:
+    radial-gradient(circle at top, rgba(232, 188, 152, 0.35), transparent 36%),
+    linear-gradient(180deg, rgba(255, 248, 239, 0.98), rgba(248, 241, 232, 0.98));
+}
+
+.sidecar-mode .topbar {
+  padding: 18px 18px 12px;
+  gap: 12px;
+  flex-direction: column;
+}
+
+.sidecar-mode .topbar h1 {
+  font-size: 1.1rem;
+  margin-bottom: 2px;
+}
+
+.sidecar-mode .meta {
+  font-size: 0.82rem;
+}
+
+.sidecar-mode .layout {
+  display: none;
+}
+
+.sidecar-mode .sidecar-panel {
+  display: grid;
+}
+
+.latest-panel-body,
+.history-panel .sidecar-history {
+  padding: 16px;
+}
+
+.latest-context,
+.history-context {
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.latest-render {
+  margin-top: 14px;
+  padding: 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(217, 208, 192, 0.9);
+  min-height: 124px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-x: auto;
+  font-size: 1.45rem;
+}
+
+.latest-source {
+  margin-top: 12px;
+  font-family: "SF Mono", "Monaco", "Cascadia Code", monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sidecar-history {
+  display: grid;
+  gap: 10px;
+}
+
+.history-card {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(217, 208, 192, 0.9);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.history-render {
+  margin-top: 8px;
   overflow-x: auto;
 }
 
