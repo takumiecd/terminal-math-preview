@@ -86,6 +86,12 @@ Or:
 ./bin/ghostty-preview-layout claude
 ```
 
+Or test the layout without an AI CLI:
+
+```sh
+./bin/ghostty-preview-layout demo
+```
+
 This depends on Ghostty's AppleScript support being available.
 Ghostty's AppleScript support was introduced in `1.3.0`.
 

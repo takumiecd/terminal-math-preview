@@ -6,10 +6,10 @@ ROOT="${0:A:h:h}"
 AI_CMD="${1:-codex}"
 
 case "$AI_CMD" in
-  codex|claude)
+  codex|claude|demo)
     ;;
   *)
-    echo "usage: ghostty-preview-layout [codex|claude]" >&2
+    echo "usage: ghostty-preview-layout [codex|claude|demo]" >&2
     exit 2
     ;;
 esac

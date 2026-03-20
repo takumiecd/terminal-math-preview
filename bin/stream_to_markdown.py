@@ -22,11 +22,19 @@ def strip_escapes(chunk: bytes) -> bytes:
     return chunk
 
 
-def apply_terminal_controls(state: str, text: str) -> str:
+def apply_terminal_controls(state: str, text: str, pending_cr: bool) -> tuple[str, bool]:
     for ch in text:
-        if ch == "\r":
+        if pending_cr:
+            if ch == "\n":
+                state += "\n"
+                pending_cr = False
+                continue
             newline = state.rfind("\n")
             state = "" if newline == -1 else state[: newline + 1]
+            pending_cr = False
+
+        if ch == "\r":
+            pending_cr = True
             continue
         if ch == "\b":
             state = state[:-1]
@@ -36,7 +44,7 @@ def apply_terminal_controls(state: str, text: str) -> str:
         if ord(ch) < 32 and ch not in ("\n", "\t"):
             continue
         state += ch
-    return state
+    return state, pending_cr
 
 
 def normalize_text(text: str) -> str:
@@ -74,6 +82,7 @@ def main() -> int:
     write_status(status_path, command, preview_path)
 
     running = True
+    pending_cr = False
 
     def _stop(_signum, _frame):
         nonlocal running
@@ -93,9 +102,13 @@ def main() -> int:
 
             cleaned = strip_escapes(chunk)
             decoded = cleaned.decode("utf-8", errors="ignore")
-            text_state = apply_terminal_controls(text_state, decoded)
+            text_state, pending_cr = apply_terminal_controls(text_state, decoded, pending_cr)
             preview_path.write_text(normalize_text(text_state), encoding="utf-8")
             write_status(status_path, command, preview_path)
+
+    if pending_cr:
+        newline = text_state.rfind("\n")
+        text_state = "" if newline == -1 else text_state[: newline + 1]
 
     preview_path.write_text(normalize_text(text_state + "\n\n---\n\nSession ended.\n"), encoding="utf-8")
     write_status(status_path, command, preview_path)
