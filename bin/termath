@@ -45,6 +45,11 @@ ensure_session_dir() {
   mkdir -p "$SESSION_DIR"
 }
 
+port_is_listening() {
+  local port="$1"
+  lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+}
+
 server_url_for() {
   local port="$1"
   echo "http://127.0.0.1:${port}/web/"
@@ -61,6 +66,11 @@ sidecar_url_for() {
   echo "$url"
 }
 
+preview_server_responds() {
+  local port="$1"
+  curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1
+}
+
 ensure_preview_server() {
   local port="$1"
   local server_log="$SESSION_DIR/preview-server.log"
@@ -68,15 +78,19 @@ ensure_preview_server() {
 
   ensure_session_dir
 
-  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    return 0
+  if port_is_listening "$port"; then
+    if preview_server_responds "$port"; then
+      return 0
+    fi
+    echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
+    return 1
   fi
 
   nohup python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT" >"$server_log" 2>&1 &
   echo $! > "$server_pid_file"
 
   for _ in {1..50}; do
-    if curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1; then
+    if preview_server_responds "$port"; then
       return 0
     fi
     sleep 0.1
@@ -137,6 +151,15 @@ preview_command() {
         ;;
     esac
   done
+
+  if port_is_listening "$port"; then
+    if preview_server_responds "$port"; then
+      echo "Preview already available at $(server_url_for "$port")"
+      return 0
+    fi
+    echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
+    return 1
+  fi
 
   echo "Serving $ROOT at $(server_url_for "$port")"
   exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT"

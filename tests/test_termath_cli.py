@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,6 +16,15 @@ TERMATH = ROOT / "bin" / "termath"
 def run_termath(*args: str, env: Optional[dict] = None) -> subprocess.CompletedProcess[str]:
     command = ["zsh", str(TERMATH), *args]
     return subprocess.run(command, check=True, text=True, capture_output=True, env=env)
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind(("127.0.0.1", 0))
+        except PermissionError:
+            raise RuntimeError("socket-bind-unavailable")
+        return int(sock.getsockname()[1])
 
 
 def test_profiles_commands() -> None:
@@ -56,9 +66,57 @@ def test_run_writes_session_outputs() -> None:
         assert math["latest"]["source"] == "$e^{i\\pi}+1=0$", math
 
 
+def test_preview_reuses_existing_termath_server() -> None:
+    try:
+        port = free_port()
+    except RuntimeError as error:
+        if str(error) == "socket-bind-unavailable":
+            return
+        raise
+    server = subprocess.Popen(
+        ["python3", "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(ROOT)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        result = run_termath("preview", "--port", str(port))
+        assert f"Preview already available at http://127.0.0.1:{port}/web/" in result.stdout, result.stdout
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+
+
+def test_preview_fails_when_port_belongs_to_other_process() -> None:
+    with tempfile.TemporaryDirectory(prefix="termath-other-server-") as tmp:
+        try:
+            port = free_port()
+        except RuntimeError as error:
+            if str(error) == "socket-bind-unavailable":
+                return
+            raise
+        server = subprocess.Popen(
+            ["python3", "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", tmp],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            result = subprocess.run(
+                ["zsh", str(TERMATH), "preview", "--port", str(port)],
+                text=True,
+                capture_output=True,
+            )
+            assert result.returncode == 1, result.returncode
+            assert f"Port {port} is already in use by another process." in result.stderr, result.stderr
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+
 def main() -> int:
     test_profiles_commands()
     test_run_writes_session_outputs()
+    test_preview_reuses_existing_termath_server()
+    test_preview_fails_when_port_belongs_to_other_process()
     print("ok")
     return 0
 
