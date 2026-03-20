@@ -36,10 +36,22 @@ Built-in profiles:
 
 ## Quick start
 
-Start the browser preview. This opens the browser automatically:
+Start the preview. By default this opens a native macOS window:
 
 ```sh
 ./bin/termath preview
+```
+
+If you want the browser explicitly:
+
+```sh
+./bin/termath preview --open browser
+```
+
+If you only want the server without opening anything:
+
+```sh
+./bin/termath preview --open none
 ```
 
 Then run a wrapped command:
@@ -48,7 +60,7 @@ Then run a wrapped command:
 ./bin/termath run --profile codex -- codex
 ```
 
-If you want the native sidecar instead of a browser tab:
+If you want the math-only sidecar:
 
 ```sh
 ./bin/termath sidecar

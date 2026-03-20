@@ -79,7 +79,7 @@ def test_preview_reuses_existing_termath_server() -> None:
         stderr=subprocess.DEVNULL,
     )
     try:
-        result = run_termath("preview", "--port", str(port), "--no-open")
+        result = run_termath("preview", "--port", str(port), "--open", "none")
         assert f"Preview already available at http://127.0.0.1:{port}/web/" in result.stdout, result.stdout
     finally:
         server.terminate()
@@ -101,7 +101,7 @@ def test_preview_fails_when_port_belongs_to_other_process() -> None:
         )
         try:
             result = subprocess.run(
-                ["zsh", str(TERMATH), "preview", "--port", str(port), "--no-open"],
+                ["zsh", str(TERMATH), "preview", "--port", str(port), "--open", "none"],
                 text=True,
                 capture_output=True,
             )
@@ -112,11 +112,22 @@ def test_preview_fails_when_port_belongs_to_other_process() -> None:
             server.wait(timeout=5)
 
 
+def test_preview_rejects_unknown_open_mode() -> None:
+    result = subprocess.run(
+        ["zsh", str(TERMATH), "preview", "--open", "weird-mode"],
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 2, result.returncode
+    assert "Unknown preview open mode: weird-mode" in result.stderr, result.stderr
+
+
 def main() -> int:
     test_profiles_commands()
     test_run_writes_session_outputs()
     test_preview_reuses_existing_termath_server()
     test_preview_fails_when_port_belongs_to_other_process()
+    test_preview_rejects_unknown_open_mode()
     print("ok")
     return 0
 

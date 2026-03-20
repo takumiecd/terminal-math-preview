@@ -6,7 +6,7 @@ ROOT="${0:A:h:h}"
 PROFILES_DIR="$ROOT/profiles"
 BUILD_DIR="$ROOT/.build"
 MODULE_CACHE="$BUILD_DIR/module-cache"
-SIDECAR_BIN="$BUILD_DIR/termath-sidecar"
+WINDOW_BIN="$BUILD_DIR/termath-window"
 SESSION_DIR="${TERMATH_SESSION_DIR:-$ROOT/session}"
 DEFAULT_PORT="${TERMATH_PORT:-8765}"
 TERMATH_RUN_FIFO=""
@@ -17,7 +17,7 @@ usage() {
 usage:
   termath run [--profile NAME] -- COMMAND [args...]
   termath sidecar [--port PORT] [--theme system|dark|light]
-  termath preview [--port PORT] [--no-open]
+  termath preview [--port PORT] [--open window|browser|none] [--theme system|dark|light]
   termath profiles list
   termath profiles show NAME
 EOF
@@ -71,7 +71,7 @@ preview_server_responds() {
   curl -fsS "$(server_url_for "$port")" >/dev/null 2>&1
 }
 
-open_url() {
+open_browser_url() {
   local url="$1"
 
   if [[ "${TERMATH_OPEN_BROWSER:-1}" == "0" ]]; then
@@ -89,6 +89,15 @@ open_url() {
   fi
 
   python3 -m webbrowser "$url" >/dev/null 2>&1 || true
+}
+
+ensure_window_binary() {
+  local source="$ROOT/native/Sidecar.swift"
+
+  mkdir -p "$BUILD_DIR" "$MODULE_CACHE"
+  if [[ ! -x "$WINDOW_BIN" || "$source" -nt "$WINDOW_BIN" ]]; then
+    swiftc -module-cache-path "$MODULE_CACHE" -O -framework Cocoa -framework WebKit "$source" -o "$WINDOW_BIN"
+  fi
 }
 
 ensure_preview_server() {
@@ -120,45 +129,77 @@ ensure_preview_server() {
   return 1
 }
 
-ensure_sidecar_binary() {
-  local source="$ROOT/native/Sidecar.swift"
-
-  mkdir -p "$BUILD_DIR" "$MODULE_CACHE"
-  if [[ ! -x "$SIDECAR_BIN" || "$source" -nt "$SIDECAR_BIN" ]]; then
-    swiftc -module-cache-path "$MODULE_CACHE" -O -framework Cocoa -framework WebKit "$source" -o "$SIDECAR_BIN"
-  fi
-}
-
-start_sidecar() {
-  local port="$1"
-  local theme="${2:-}"
-  local pid_file="$SESSION_DIR/sidecar.pid"
-  local width="${TERMATH_SIDECAR_WIDTH:-420}"
-  local height="${TERMATH_SIDECAR_HEIGHT:-860}"
-  local url
+start_native_window() {
+  local kind="$1"
+  local url="$2"
+  local pid_file="$3"
+  local width="$4"
+  local height="$5"
+  local title="$6"
+  local floating="$7"
 
   ensure_session_dir
-  ensure_preview_server "$port"
-  ensure_sidecar_binary
+  ensure_window_binary
 
   if [[ -f "$pid_file" ]]; then
     local existing_pid
     existing_pid="$(<"$pid_file")"
     if [[ -n "$existing_pid" ]] && kill -0 "$existing_pid" >/dev/null 2>&1; then
-      echo "Sidecar already running at $(sidecar_url_for "$port" "$theme")"
+      echo "${kind} window already running at $url"
       return 0
     fi
   fi
 
-  url="$(sidecar_url_for "$port" "$theme")"
-  "$SIDECAR_BIN" --url "$url" --width "$width" --height "$height" >/dev/null 2>&1 &
+  "$WINDOW_BIN" --url "$url" --width "$width" --height "$height" --title "$title" --floating "$floating" >/dev/null 2>&1 &
   echo $! > "$pid_file"
-  echo "Started sidecar at $url"
+  echo "Started ${kind} window at $url"
+}
+
+start_sidecar() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+
+  ensure_session_dir
+  ensure_preview_server "$port"
+
+  url="$(sidecar_url_for "$port" "$theme")"
+  start_native_window \
+    "sidecar" \
+    "$url" \
+    "$SESSION_DIR/sidecar.pid" \
+    "${TERMATH_SIDECAR_WIDTH:-420}" \
+    "${TERMATH_SIDECAR_HEIGHT:-860}" \
+    "termath Sidecar" \
+    "true"
+}
+
+start_preview_window() {
+  local port="$1"
+  local theme="${2:-}"
+  local url
+
+  ensure_session_dir
+  ensure_preview_server "$port"
+
+  url="$(server_url_for "$port")"
+  if [[ -n "$theme" ]]; then
+    url="${url}?theme=${theme}"
+  fi
+  start_native_window \
+    "preview" \
+    "$url" \
+    "$SESSION_DIR/preview-window.pid" \
+    "${TERMATH_PREVIEW_WIDTH:-1180}" \
+    "${TERMATH_PREVIEW_HEIGHT:-860}" \
+    "termath Preview" \
+    "false"
 }
 
 preview_command() {
   local port="$DEFAULT_PORT"
-  local should_open="1"
+  local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
+  local theme="${TERMATH_THEME:-}"
   local url
 
   while [[ $# -gt 0 ]]; do
@@ -167,8 +208,17 @@ preview_command() {
         port="$2"
         shift 2
         ;;
+      --open)
+        open_mode="$2"
+        shift 2
+        ;;
+      --theme)
+        theme="$2"
+        shift
+        shift
+        ;;
       --no-open)
-        should_open="0"
+        open_mode="none"
         shift
         ;;
       *)
@@ -180,22 +230,48 @@ preview_command() {
 
   url="$(server_url_for "$port")"
 
+  case "$open_mode" in
+    window|browser|none)
+      ;;
+    *)
+      echo "Unknown preview open mode: $open_mode" >&2
+      return 2
+      ;;
+  esac
+
   if port_is_listening "$port"; then
     if preview_server_responds "$port"; then
       echo "Preview already available at $url"
-      if [[ "$should_open" == "1" ]]; then
-        open_url "$url"
-      fi
-      return 0
+    else
+      echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
+      return 1
     fi
-    echo "Port $port is already in use by another process. Use --port to choose a different preview port." >&2
-    return 1
+  else
+    echo "Serving $ROOT at $url"
   fi
 
-  echo "Serving $ROOT at $url"
-  if [[ "$should_open" == "1" ]]; then
-    open_url "$url"
+  case "$open_mode" in
+    window)
+      start_preview_window "$port" "$theme"
+      return 0
+      ;;
+    browser)
+      ensure_preview_server "$port"
+      if [[ -n "$theme" ]]; then
+        open_browser_url "${url}?theme=${theme}"
+      else
+        open_browser_url "$url"
+      fi
+      return 0
+      ;;
+    none)
+      ;;
+  esac
+
+  if port_is_listening "$port"; then
+    return 0
   fi
+
   exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$ROOT"
 }
 
