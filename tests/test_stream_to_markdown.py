@@ -106,10 +106,21 @@ def test_noisy_formula_candidates_are_filtered() -> None:
     assert math_payload["latest"]["source"] == "\\[\n  e^{i\\pi} + 1 = 0\n\\]", math_payload
 
 
+def test_math_feed_tracks_current_screen_only() -> None:
+    payload = "Draft: $x$\r\x1b[2KDraft: $x+1$\n"
+    _, status_payload, math_payload, _ = run_capture(payload, command="refresh-demo")
+
+    assert status_payload["math_count"] == 1, status_payload
+    assert math_payload["item_count"] == 1, math_payload
+    assert math_payload["latest"]["source"] == "$x+1$", math_payload
+    assert math_payload["items"][0]["context"] == "Draft: $x+1$", math_payload
+
+
 def main() -> int:
     test_basic_capture()
     test_stable_ids_survive_trimming()
     test_noisy_formula_candidates_are_filtered()
+    test_math_feed_tracks_current_screen_only()
     print("ok")
     return 0
 

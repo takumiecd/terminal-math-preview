@@ -6,6 +6,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 
 CSI_RE = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -30,7 +31,7 @@ def strip_escapes(chunk: bytes) -> bytes:
     return chunk
 
 
-def apply_terminal_controls(state: str, text: str, pending_cr: bool) -> tuple[str, bool]:
+def apply_terminal_controls(state: str, text: str, pending_cr: bool) -> Tuple[str, bool]:
     for ch in text:
         if pending_cr:
             if ch == "\n":
@@ -97,7 +98,231 @@ def looks_noisy(text: str, profile: dict) -> bool:
     return any(marker in text for marker in profile["noise_markers"])
 
 
-def extract_math_items(text: str, profile: dict) -> list[dict]:
+class TerminalScreen:
+    def __init__(self) -> None:
+        self.lines: List[List[str]] = [[]]
+        self.row = 0
+        self.col = 0
+        self.pending_escape = ""
+        self.saved_cursor: Optional[Tuple[int, int]] = None
+
+    def render_text(self) -> str:
+        rendered = ["".join(line).rstrip() for line in self.lines]
+        while rendered and not rendered[-1]:
+            rendered.pop()
+        return "\n".join(rendered)
+
+    def apply(self, chunk: bytes) -> None:
+        text = self.pending_escape + chunk.decode("utf-8", errors="ignore")
+        self.pending_escape = ""
+        index = 0
+
+        while index < len(text):
+            ch = text[index]
+            if ch == "\x1b":
+                sequence, next_index = self._consume_escape(text, index)
+                if sequence is None:
+                    self.pending_escape = text[index:]
+                    break
+                self._apply_escape(sequence)
+                index = next_index
+                continue
+
+            self._apply_char(ch)
+            index += 1
+
+    def _consume_escape(self, text: str, start: int) -> Tuple[Optional[str], int]:
+        if start + 1 >= len(text):
+            return None, start
+
+        marker = text[start + 1]
+        if marker == "[":
+            index = start + 2
+            while index < len(text):
+                if "@" <= text[index] <= "~":
+                    return text[start : index + 1], index + 1
+                index += 1
+            return None, start
+
+        if marker in ("]", "P", "^", "_"):
+            index = start + 2
+            while index < len(text):
+                if text[index] == "\x07":
+                    return text[start : index + 1], index + 1
+                if text[index] == "\x1b" and index + 1 < len(text) and text[index + 1] == "\\":
+                    return text[start : index + 2], index + 2
+                index += 1
+            return None, start
+
+        return text[start : start + 2], start + 2
+
+    def _apply_escape(self, sequence: str) -> None:
+        if sequence.startswith("\x1b["):
+            self._apply_csi(sequence[2:-1], sequence[-1])
+            return
+
+        if sequence in ("\x1b7", "\x1b[s"):
+            self.saved_cursor = (self.row, self.col)
+            return
+
+        if sequence in ("\x1b8", "\x1b[u") and self.saved_cursor is not None:
+            self.row, self.col = self.saved_cursor
+            self._ensure_position()
+
+    def _apply_csi(self, params_text: str, final: str) -> None:
+        params = [int(part) if part else 0 for part in params_text.split(";")] if params_text else []
+        amount = self._csi_param(params, default=1)
+
+        if final == "A":
+            self.row = max(0, self.row - amount)
+        elif final == "B":
+            self.row += amount
+        elif final == "C":
+            self.col += amount
+        elif final == "D":
+            self.col = max(0, self.col - amount)
+        elif final == "E":
+            self.row += amount
+            self.col = 0
+        elif final == "F":
+            self.row = max(0, self.row - amount)
+            self.col = 0
+        elif final == "G":
+            self.col = max(0, self._csi_param(params, default=1) - 1)
+        elif final in ("H", "f"):
+            row = self._csi_param(params, index=0, default=1) - 1
+            col = self._csi_param(params, index=1, default=1) - 1
+            self.row = max(0, row)
+            self.col = max(0, col)
+        elif final == "J":
+            self._erase_in_display(self._csi_param(params, default=0, zero_is_default=False))
+        elif final == "K":
+            self._erase_in_line(self._csi_param(params, default=0, zero_is_default=False))
+        elif final == "@":
+            self._insert_blank_chars(amount)
+        elif final == "P":
+            self._delete_chars(amount)
+        elif final == "X":
+            self._erase_chars(amount)
+        elif final == "L":
+            self._insert_lines(amount)
+        elif final == "M":
+            self._delete_lines(amount)
+
+        self._ensure_position()
+
+    @staticmethod
+    def _csi_param(params: List[int], index: int = 0, default: int = 1, zero_is_default: bool = True) -> int:
+        if index >= len(params):
+            return default
+
+        value = params[index]
+        if zero_is_default and value == 0:
+            return default
+        return value
+
+    def _ensure_position(self) -> None:
+        while len(self.lines) <= self.row:
+            self.lines.append([])
+
+    def _current_line(self) -> List[str]:
+        self._ensure_position()
+        return self.lines[self.row]
+
+    def _apply_char(self, ch: str) -> None:
+        if ch == "\n":
+            self.row += 1
+            self.col = 0
+            self._ensure_position()
+            return
+        if ch == "\r":
+            self.col = 0
+            return
+        if ch == "\b":
+            self.col = max(0, self.col - 1)
+            return
+        if ch == "\t":
+            spaces = 8 - (self.col % 8)
+            for _ in range(spaces):
+                self._write_char(" ")
+            return
+        if ch in ("\x00", "\x07", "\x0b", "\x0c"):
+            return
+        if ord(ch) < 32:
+            return
+
+        self._write_char(ch)
+
+    def _write_char(self, ch: str) -> None:
+        line = self._current_line()
+        while len(line) < self.col:
+            line.append(" ")
+        if self.col == len(line):
+            line.append(ch)
+        else:
+            line[self.col] = ch
+        self.col += 1
+
+    def _erase_in_line(self, mode: int) -> None:
+        line = self._current_line()
+        if mode == 1:
+            limit = min(self.col + 1, len(line))
+            for index in range(limit):
+                line[index] = " "
+            return
+        if mode == 2:
+            self.lines[self.row] = []
+            return
+        del line[self.col :]
+
+    def _erase_in_display(self, mode: int) -> None:
+        self._ensure_position()
+        if mode == 1:
+            for row in range(self.row):
+                self.lines[row] = []
+            self._erase_in_line(1)
+            return
+        if mode == 2:
+            self.lines = [[]]
+            self.row = 0
+            self.col = 0
+            return
+
+        self._erase_in_line(0)
+        del self.lines[self.row + 1 :]
+
+    def _insert_blank_chars(self, amount: int) -> None:
+        line = self._current_line()
+        while len(line) < self.col:
+            line.append(" ")
+        line[self.col : self.col] = [" "] * amount
+
+    def _delete_chars(self, amount: int) -> None:
+        line = self._current_line()
+        del line[self.col : self.col + amount]
+
+    def _erase_chars(self, amount: int) -> None:
+        line = self._current_line()
+        limit = min(len(line), self.col + amount)
+        for index in range(self.col, limit):
+            line[index] = " "
+
+    def _insert_lines(self, amount: int) -> None:
+        self._ensure_position()
+        for _ in range(amount):
+            self.lines.insert(self.row, [])
+
+    def _delete_lines(self, amount: int) -> None:
+        self._ensure_position()
+        del self.lines[self.row : self.row + amount]
+        if not self.lines:
+            self.lines = [[]]
+            self.row = 0
+        else:
+            self.row = min(self.row, len(self.lines) - 1)
+
+
+def extract_math_matches(text: str, profile: dict) -> List[dict]:
     text = transcript_body(text)
     matches = []
 
@@ -128,22 +353,53 @@ def extract_math_items(text: str, profile: dict) -> list[dict]:
             )
 
     matches.sort(key=lambda item: item["offset"])
-    enumerated = [
+    return [
         {
-            "id": index + 1,
             "source": item["source"],
             "display": item["display"],
             "context": item["context"],
         }
-        for index, item in enumerate(matches)
+        for item in matches
     ]
-    trimmed = enumerated[-20:]
-
-    return trimmed
 
 
-def write_math_feed(path: Path, command: list[str], profile: dict, text: str) -> list[dict]:
-    items = extract_math_items(text, profile)
+def assign_math_ids(items: List[dict], previous_items: List[dict], next_id: int) -> Tuple[List[dict], int]:
+    buckets: Dict[Tuple[str, bool, str], List[int]] = {}
+    for item in previous_items:
+        key = (item["source"], item["display"], item["context"])
+        buckets.setdefault(key, []).append(item["id"])
+
+    seen: Dict[Tuple[str, bool, str], int] = {}
+    assigned = []
+    for item in items:
+        key = (item["source"], item["display"], item["context"])
+        occurrence = seen.get(key, 0)
+        seen[key] = occurrence + 1
+
+        bucket = buckets.get(key, [])
+        if occurrence < len(bucket):
+            item_id = bucket[occurrence]
+        else:
+            item_id = next_id
+            next_id += 1
+
+        assigned.append(
+            {
+                "id": item_id,
+                "source": item["source"],
+                "display": item["display"],
+                "context": item["context"],
+            }
+        )
+
+    return assigned, next_id
+
+
+def write_math_feed(
+    path: Path, command: List[str], profile: dict, text: str, previous_items: List[dict], next_id: int
+) -> Tuple[List[dict], List[dict], int]:
+    all_items, next_id = assign_math_ids(extract_math_matches(text, profile), previous_items, next_id)
+    items = all_items[-20:]
     payload = {
         "command": command,
         "profile": profile["name"],
@@ -153,11 +409,11 @@ def write_math_feed(path: Path, command: list[str], profile: dict, text: str) ->
         "items": items,
     }
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
-    return items
+    return items, all_items, next_id
 
 
 def write_status(
-    path: Path, command: list[str], profile: dict, preview_path: Path, math_path: Path, math_count: int
+    path: Path, command: List[str], profile: dict, preview_path: Path, math_path: Path, math_count: int
 ) -> None:
     payload = {
         "command": command,
@@ -197,7 +453,10 @@ def main() -> int:
     )
     preview_path.write_text(text_state, encoding="utf-8")
     write_status(status_path, command, profile, preview_path, math_path, 0)
-    write_math_feed(math_path, command, profile, text_state)
+    screen = TerminalScreen()
+    math_items: List[dict] = []
+    next_math_id = 1
+    _, math_items, next_math_id = write_math_feed(math_path, command, profile, screen.render_text(), math_items, next_math_id)
 
     running = True
     pending_cr = False
@@ -221,9 +480,17 @@ def main() -> int:
             cleaned = strip_escapes(chunk)
             decoded = cleaned.decode("utf-8", errors="ignore")
             text_state, pending_cr = apply_terminal_controls(text_state, decoded, pending_cr)
+            screen.apply(chunk)
             normalized = normalize_text(text_state)
             preview_path.write_text(normalized, encoding="utf-8")
-            items = write_math_feed(math_path, command, profile, normalized)
+            items, math_items, next_math_id = write_math_feed(
+                math_path,
+                command,
+                profile,
+                screen.render_text(),
+                math_items,
+                next_math_id,
+            )
             write_status(status_path, command, profile, preview_path, math_path, len(items))
 
     if pending_cr:
@@ -232,7 +499,14 @@ def main() -> int:
 
     normalized = normalize_text(text_state + "\n\n---\n\nSession ended.\n")
     preview_path.write_text(normalized, encoding="utf-8")
-    items = write_math_feed(math_path, command, profile, normalized)
+    items, math_items, next_math_id = write_math_feed(
+        math_path,
+        command,
+        profile,
+        screen.render_text(),
+        math_items,
+        next_math_id,
+    )
     write_status(status_path, command, profile, preview_path, math_path, len(items))
     return 0
 
