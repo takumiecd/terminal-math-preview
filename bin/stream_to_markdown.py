@@ -20,6 +20,7 @@ MATH_PATTERNS = [
     (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
 ]
 PLAIN_BRACKET_BLOCK_RE = re.compile(r"(?ms)(^|\n)(?P<indent>[ \t]*)\[\s*\n(?P<body>.+?)\n(?P=indent)\](?=\n|$)")
+PLAIN_BRACKET_INLINE_RE = re.compile(r"(?m)^(?P<indent>[ \t]*)\[(?P<body>[^\n\]]+)\](?=\n|$)")
 ANSI_FRAGMENT_RE = re.compile(r"^\\\[\d{1,3}(;\d{1,3})+")
 DEFAULT_MAX_CONTEXT_LENGTH = 180
 
@@ -111,6 +112,38 @@ def normalize_plain_bracket_body(body: str) -> str:
             stripped = stripped[2:]
         lines.append(stripped)
     return "\n".join(lines).strip()
+
+
+def add_plain_bracket_matches(text: str, profile: dict, matches: List[dict]) -> None:
+    for match in PLAIN_BRACKET_BLOCK_RE.finditer(text):
+        body = normalize_plain_bracket_body(match.group("body"))
+        if not body or looks_noisy(body, profile) or not looks_math_block(body):
+            continue
+
+        source = "\\[\n" + body + "\n\\]"
+        matches.append(
+            {
+                "source": source,
+                "display": True,
+                "context": source,
+                "offset": match.start(),
+            }
+        )
+
+    for match in PLAIN_BRACKET_INLINE_RE.finditer(text):
+        body = normalize_plain_bracket_body(match.group("body"))
+        if not body or looks_noisy(body, profile) or not looks_math_block(body):
+            continue
+
+        source = "\\[\n" + body + "\n\\]"
+        matches.append(
+            {
+                "source": source,
+                "display": True,
+                "context": source,
+                "offset": match.start(),
+            }
+        )
 
 
 class TerminalScreen:
@@ -387,20 +420,7 @@ def extract_math_matches(text: str, profile: dict) -> List[dict]:
                 }
             )
 
-    for match in PLAIN_BRACKET_BLOCK_RE.finditer(text):
-        body = normalize_plain_bracket_body(match.group("body"))
-        if not body or looks_noisy(body, profile) or not looks_math_block(body):
-            continue
-
-        source = "\\[\n" + body + "\n\\]"
-        matches.append(
-            {
-                "source": source,
-                "display": True,
-                "context": source,
-                "offset": match.start(),
-            }
-        )
+    add_plain_bracket_matches(text, profile, matches)
 
     matches.sort(key=lambda item: item["offset"])
     return [
