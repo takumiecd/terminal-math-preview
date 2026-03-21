@@ -395,7 +395,11 @@ def extract_math_matches(text: str, profile: dict) -> List[dict]:
             if line_end == -1:
                 line_end = len(text)
 
-            context = text[line_start:line_end].strip()
+            line_text = text[line_start:line_end].strip()
+            if not display and looks_noisy(line_text, profile):
+                continue
+
+            context = line_text
             if not context or looks_noisy(context, profile) or len(context) > profile["max_context_length"]:
                 context = source
             matches.append(
@@ -513,7 +517,7 @@ def main() -> int:
     screen = TerminalScreen()
     math_items: List[dict] = []
     next_math_id = 1
-    _, math_items, next_math_id = write_math_feed(math_path, command, profile, screen.render_text(), math_items, next_math_id)
+    _, math_items, next_math_id = write_math_feed(math_path, command, profile, text_state, math_items, next_math_id)
 
     running = True
     pending_cr = False
@@ -544,7 +548,7 @@ def main() -> int:
                 math_path,
                 command,
                 profile,
-                screen.render_text(),
+                normalized,
                 math_items,
                 next_math_id,
             )
@@ -560,7 +564,7 @@ def main() -> int:
         math_path,
         command,
         profile,
-        screen.render_text(),
+        normalized,
         math_items,
         next_math_id,
     )
