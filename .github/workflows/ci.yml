@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  smoke-test:
+  linux-smoke-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,3 +19,22 @@ jobs:
         run: python3 tests/test_stream_to_markdown.py
       - name: Run CLI smoke test
         run: python3 tests/test_termath_cli.py
+
+  macos-smoke-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Rust tests
+        run: cargo test
+      - name: Run parser smoke test
+        run: python3 tests/test_stream_to_markdown.py
+      - name: Run CLI smoke test
+        run: python3 tests/test_termath_cli.py
+      - name: Build native window host
+        run: |
+          mkdir -p .build/module-cache
+          swiftc -module-cache-path .build/module-cache -O -framework Cocoa -framework WebKit native/WindowHost.swift -o .build/termath-window-ci
