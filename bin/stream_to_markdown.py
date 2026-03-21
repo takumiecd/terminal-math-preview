@@ -19,6 +19,7 @@ MATH_PATTERNS = [
     (re.compile(r"\\\([\s\S]+?\\\)"), False),
     (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
 ]
+PLAIN_BRACKET_BLOCK_RE = re.compile(r"(?ms)(^|\n)(?P<indent>[ \t]*)\[\s*\n(?P<body>.+?)\n(?P=indent)\](?=\n|$)")
 ANSI_FRAGMENT_RE = re.compile(r"^\\\[\d{1,3}(;\d{1,3})+")
 DEFAULT_MAX_CONTEXT_LENGTH = 180
 
@@ -96,6 +97,20 @@ def looks_noisy(text: str, profile: dict) -> bool:
         return True
 
     return any(marker in text for marker in profile["noise_markers"])
+
+
+def looks_math_block(text: str) -> bool:
+    return bool(re.search(r"(\\[A-Za-z]+|[_^]|=)", text))
+
+
+def normalize_plain_bracket_body(body: str) -> str:
+    lines = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("# ") and looks_math_block(stripped[2:]):
+            stripped = stripped[2:]
+        lines.append(stripped)
+    return "\n".join(lines).strip()
 
 
 class TerminalScreen:
@@ -371,6 +386,21 @@ def extract_math_matches(text: str, profile: dict) -> List[dict]:
                     "offset": match.start(),
                 }
             )
+
+    for match in PLAIN_BRACKET_BLOCK_RE.finditer(text):
+        body = normalize_plain_bracket_body(match.group("body"))
+        if not body or looks_noisy(body, profile) or not looks_math_block(body):
+            continue
+
+        source = "\\[\n" + body + "\n\\]"
+        matches.append(
+            {
+                "source": source,
+                "display": True,
+                "context": source,
+                "offset": match.start(),
+            }
+        )
 
     matches.sort(key=lambda item: item["offset"])
     return [
