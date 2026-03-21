@@ -5,5 +5,37 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 export TERMATH_ROOT="$ROOT"
 
-cargo build --quiet --manifest-path "$ROOT/Cargo.toml"
-exec "$ROOT/target/debug/termath" "$@"
+TERMATH_BIN="$ROOT/target/debug/termath"
+
+needs_build() {
+  if [[ "${TERMATH_FORCE_BUILD:-0}" == "1" ]]; then
+    return 0
+  fi
+
+  if [[ ! -x "$TERMATH_BIN" ]]; then
+    return 0
+  fi
+
+  if [[ "$ROOT/Cargo.toml" -nt "$TERMATH_BIN" ]]; then
+    return 0
+  fi
+
+  if [[ -f "$ROOT/Cargo.lock" && "$ROOT/Cargo.lock" -nt "$TERMATH_BIN" ]]; then
+    return 0
+  fi
+
+  local source_path
+  for source_path in "$ROOT"/src/**/*.rs(N) "$ROOT"/src/*.rs(N); do
+    if [[ "$source_path" -nt "$TERMATH_BIN" ]]; then
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+if needs_build; then
+  cargo build --quiet --manifest-path "$ROOT/Cargo.toml"
+fi
+
+exec "$TERMATH_BIN" "$@"
