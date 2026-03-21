@@ -16,7 +16,7 @@ Changes should preserve these constraints:
 Run the test suite:
 
 ```sh
-cargo build
+cargo test
 python3 tests/test_stream_to_markdown.py
 python3 tests/test_termath_cli.py
 ```

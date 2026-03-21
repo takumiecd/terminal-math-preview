@@ -964,3 +964,67 @@ pub fn compat_main(args: &[String]) -> i32 {
 
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(name: &str) -> Profile {
+        Profile {
+            name: name.to_string(),
+            noise_markers: if name == "codex" {
+                vec![
+                    "›".to_string(),
+                    "·".to_string(),
+                    "Booting MCP".to_string(),
+                    "gpt-".to_string(),
+                    "~/".to_string(),
+                    "/Desktop/".to_string(),
+                ]
+            } else {
+                Vec::new()
+            },
+            max_context_length: 180,
+        }
+    }
+
+    #[test]
+    fn terminal_screen_applies_cursor_redraw() {
+        let mut screen = TerminalScreen::new();
+        screen.apply(b"Draft: $x$\r\x1b[2KDraft: $x+1$\n");
+        assert_eq!(screen.render_text(), "Draft: $x+1$");
+    }
+
+    #[test]
+    fn extract_math_matches_keeps_inline_and_display_math() {
+        let text = "# termath transcript\n\n---\n\nEuler: $e^{i\\pi}+1=0$\n\n$$x^2$$\n";
+        let matches = extract_math_matches(text, &profile("default"));
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0].source, "$e^{i\\pi}+1=0$");
+        assert_eq!(matches[1].source, "$$x^2$$");
+    }
+
+    #[test]
+    fn codex_plain_bracket_math_is_detected() {
+        let text = "# termath transcript\n\n---\n\nAnswer:\n  [\n  u_i=\\sum_j w_j x_j \\kappa(\\Delta_{ij})\n  ]\n";
+        let matches = extract_math_matches(text, &profile("codex"));
+        assert_eq!(matches.len(), 1);
+        assert_eq!(
+            matches[0].source,
+            "\\[\nu_i=\\sum_j w_j x_j \\kappa(\\Delta_{ij})\n\\]"
+        );
+    }
+
+    #[test]
+    fn stable_ids_survive_trimming() {
+        let text = (1..=22)
+            .map(|value| format!("${value}$\n"))
+            .collect::<String>();
+        let seeds = extract_math_matches(&format!("# termath transcript\n\n---\n\n{text}"), &profile("default"));
+        let (items, next_id) = assign_math_ids(seeds, &[], 1);
+        assert_eq!(next_id, 23);
+        let trimmed = items[items.len() - 20..].to_vec();
+        assert_eq!(trimmed[0].id, 3);
+        assert_eq!(trimmed.last().map(|item| item.id), Some(22));
+    }
+}

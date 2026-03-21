@@ -26,6 +26,7 @@ fn dispatch(context: &Context, args: &[String]) -> io::Result<i32> {
     match args[0].as_str() {
         "__stream-to-markdown" => Ok(parser::compat_main(&args[1..])),
         "__session-manager" => Ok(session::compat_main(&args[1..])),
+        "__serve-static" => serve_static_compat_main(&args[1..]),
         "attach" => attach_command(context, &args[1..]),
         "run" => run_command(context, &args[1..], None),
         "preview" => preview_command(context, &args[1..]),
@@ -263,6 +264,183 @@ fn port_is_free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
+fn serve_static_compat_main(args: &[String]) -> io::Result<i32> {
+    if args.len() != 2 {
+        eprintln!("usage: termath __serve-static PORT ROOT");
+        return Ok(2);
+    }
+    let port = args[0]
+        .parse::<u16>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid port"))?;
+    serve_static_forever(port, Path::new(&args[1]))?;
+    Ok(0)
+}
+
+fn serve_static_forever(port: u16, root: &Path) -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    for stream in listener.incoming() {
+        match stream {
+            Ok(mut stream) => {
+                let _ = handle_static_request(&mut stream, root);
+            }
+            Err(error) => {
+                eprintln!("{error}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn handle_static_request(stream: &mut TcpStream, root: &Path) -> io::Result<()> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+    let mut buffer = [0_u8; 8192];
+    let bytes_read = stream.read(&mut buffer)?;
+    if bytes_read == 0 {
+        return Ok(());
+    }
+    let request = String::from_utf8_lossy(&buffer[..bytes_read]);
+    let mut lines = request.lines();
+    let first_line = lines.next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let raw_target = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
+        return write_http_response(
+            stream,
+            "405 Method Not Allowed",
+            "text/plain; charset=utf-8",
+            if method == "HEAD" {
+                None
+            } else {
+                Some(b"Method Not Allowed".as_slice())
+            },
+        );
+    }
+
+    let Some(path) = resolve_static_path(root, raw_target) else {
+        return write_http_response(
+            stream,
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            if method == "HEAD" {
+                None
+            } else {
+                Some(b"Not Found".as_slice())
+            },
+        );
+    };
+
+    let contents = match fs::read(&path) {
+        Ok(value) => value,
+        Err(_) => {
+            return write_http_response(
+                stream,
+                "404 Not Found",
+                "text/plain; charset=utf-8",
+                if method == "HEAD" {
+                    None
+                } else {
+                    Some(b"Not Found".as_slice())
+                },
+            )
+        }
+    };
+
+    let content_type = content_type_for(&path);
+    write_http_response(
+        stream,
+        "200 OK",
+        content_type,
+        if method == "HEAD" {
+            None
+        } else {
+            Some(contents.as_slice())
+        },
+    )
+}
+
+fn write_http_response(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: Option<&[u8]>,
+) -> io::Result<()> {
+    let length = body.map(|value| value.len()).unwrap_or(0);
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    )?;
+    if let Some(contents) = body {
+        stream.write_all(contents)?;
+    }
+    stream.flush()
+}
+
+fn resolve_static_path(root: &Path, request_target: &str) -> Option<PathBuf> {
+    let path_part = request_target.split('?').next().unwrap_or("/");
+    let decoded = percent_decode(path_part)?;
+    let normalized = if decoded == "/" {
+        "/web/".to_string()
+    } else {
+        decoded
+    };
+
+    let mut resolved = root.to_path_buf();
+    for segment in normalized.trim_start_matches('/').split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        if segment == "." || segment == ".." {
+            return None;
+        }
+        resolved.push(segment);
+    }
+
+    if normalized.ends_with('/') {
+        resolved.push("index.html");
+    }
+    Some(resolved)
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok()?;
+                let value = u8::from_str_radix(hex, 16).ok()?;
+                decoded.push(value);
+                index += 3;
+            }
+            b'+' => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            value => {
+                decoded.push(value);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn content_type_for(path: &Path) -> &'static str {
+    match path.extension().and_then(|value| value.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "application/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        _ => "application/octet-stream",
+    }
+}
+
 fn open_browser_url(url: &str) {
     if env::var("TERMATH_OPEN_BROWSER").ok().as_deref() == Some("0") {
         return;
@@ -306,14 +484,11 @@ fn ensure_preview_server(context: &Context, port: u16) -> io::Result<()> {
         .create(true)
         .append(true)
         .open(&server_log)?;
-    let child = Command::new("python3")
+    let current_exe = env::current_exe()?;
+    let child = Command::new(current_exe)
         .args([
-            "-m",
-            "http.server",
+            "__serve-static",
             &port.to_string(),
-            "--bind",
-            "127.0.0.1",
-            "--directory",
             context.root.to_str().unwrap_or("."),
         ])
         .stdout(Stdio::from(log.try_clone()?))
@@ -937,4 +1112,29 @@ fn shell_quote(value: &str) -> String {
 
 fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_static_path_maps_root_to_web_index() {
+        let root = Path::new("/tmp/termath-root");
+        assert_eq!(
+            resolve_static_path(root, "/").as_deref(),
+            Some(root.join("web/index.html").as_path())
+        );
+    }
+
+    #[test]
+    fn resolve_static_path_rejects_parent_segments() {
+        let root = Path::new("/tmp/termath-root");
+        assert!(resolve_static_path(root, "/../../etc/passwd").is_none());
+    }
+
+    #[test]
+    fn percent_decode_handles_spaces() {
+        assert_eq!(percent_decode("/session/a%20b").as_deref(), Some("/session/a b"));
+    }
 }

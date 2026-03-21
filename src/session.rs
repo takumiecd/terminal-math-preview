@@ -314,3 +314,73 @@ pub fn compat_main(args: &[String]) -> i32 {
     }
     .unwrap_or(1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_root(name: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("termath-{name}-{unique}"));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_status(root: &Path, session_id: &str, updated_at: i64, running: bool) {
+        let path = root.join("sessions").join(session_id);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(
+            path.join("status.json"),
+            format!(
+                "{{\n  \"session_id\": \"{session_id}\",\n  \"command\": [\"demo\"],\n  \"profile\": \"default\",\n  \"math_count\": 1,\n  \"updated_at\": {updated_at},\n  \"running\": {},\n  \"ended_at\": null\n}}\n",
+                if running { "true" } else { "false" }
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn collect_sessions_sorts_latest_first() {
+        let root = temp_root("session-sort");
+        write_status(&root, "alpha", 10, false);
+        write_status(&root, "beta", 20, false);
+
+        let sessions = collect_sessions(&root);
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0].id, "beta");
+        assert_eq!(sessions[1].id, "alpha");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn index_payload_prefers_active_session() {
+        let root = temp_root("session-active");
+        write_status(&root, "alpha", 10, false);
+        write_status(&root, "beta", 20, true);
+
+        let index = index_payload(&root);
+        assert_eq!(index.latest_session.as_deref(), Some("beta"));
+        assert_eq!(index.active_session.as_deref(), Some("beta"));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn clean_removes_only_ended_sessions() {
+        let root = temp_root("session-clean");
+        write_status(&root, "alpha", 10, false);
+        write_status(&root, "beta", 20, true);
+
+        clean(&root).unwrap();
+        assert!(!root.join("sessions/alpha").exists());
+        assert!(root.join("sessions/beta").exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
+}

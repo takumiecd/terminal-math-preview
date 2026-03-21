@@ -15,9 +15,11 @@ terminal while giving you a proper math rendering surface next to it.
 ## Requirements
 
 - Rust toolchain
-- Python 3
 - `zsh`
 - macOS if you want the native AppKit sidecar window
+
+Python 3 is only needed if you directly invoke the compatibility helper scripts
+or run the existing Python-based test harness.
 
 `./bin/termath` auto-builds the Rust core on first run, so there is no separate
 manual build step in the normal workflow.
@@ -162,7 +164,8 @@ Generic command example:
 ## Design notes
 
 - The public entrypoints are thin wrappers over a Rust core that owns CLI
-  orchestration, session management, transcript parsing, and feed generation.
+  orchestration, session management, transcript parsing, feed generation, and
+  the local static preview server.
 - The capture path uses `script` so the wrapped CLI stays interactive while the
   transcript is mirrored live.
 - The parser is profile-driven, so transcript cleanup rules can vary by tool
