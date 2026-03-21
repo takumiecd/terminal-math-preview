@@ -7,20 +7,25 @@ PROFILES_DIR="$ROOT/profiles"
 BUILD_DIR="$ROOT/.build"
 MODULE_CACHE="$BUILD_DIR/module-cache"
 WINDOW_BIN="$BUILD_DIR/termath-window"
-SESSION_DIR="${TERMATH_SESSION_DIR:-$ROOT/session}"
+SESSION_MANAGER="$ROOT/bin/session_manager.py"
+SESSION_ROOT="${TERMATH_SESSION_ROOT:-$ROOT/session}"
+EXPLICIT_SESSION_DIR="${TERMATH_SESSION_DIR:-}"
 DEFAULT_PORT="${TERMATH_PORT:-8765}"
 TERMATH_RUN_FIFO=""
 TERMATH_PARSER_PID=""
+TERMATH_ACTIVE_SESSION_DIR=""
 
 usage() {
   cat <<'EOF' >&2
 usage:
-  termath attach [--surface sidecar|preview] [--profile NAME] [--port PORT] [--theme system|dark|light] [--open window|browser|none] -- COMMAND [args...]
-  termath run [--profile NAME] -- COMMAND [args...]
-  termath sidecar [--port PORT] [--open window|browser|none] [--theme system|dark|light]
-  termath preview [--port PORT] [--open window|browser|none] [--theme system|dark|light]
+  termath attach [--surface sidecar|preview] [--profile NAME] [--session ID] [--port PORT] [--theme system|dark|light] [--open window|browser|none] -- COMMAND [args...]
+  termath run [--profile NAME] [--session ID] -- COMMAND [args...]
+  termath sidecar [--session ID|latest|active] [--port PORT] [--open window|browser|none] [--theme system|dark|light]
+  termath preview [--session ID|latest|active] [--port PORT] [--open window|browser|none] [--theme system|dark|light]
   termath profiles list
   termath profiles show NAME
+  termath sessions list
+  termath sessions clean
 EOF
 }
 
@@ -55,7 +60,135 @@ profile_name_for_command() {
 }
 
 ensure_session_dir() {
-  mkdir -p "$SESSION_DIR"
+  if [[ -n "$TERMATH_ACTIVE_SESSION_DIR" ]]; then
+    mkdir -p "$TERMATH_ACTIVE_SESSION_DIR"
+    return 0
+  fi
+
+  if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+    mkdir -p "$EXPLICIT_SESSION_DIR"
+    return 0
+  fi
+
+  mkdir -p "$SESSION_ROOT/sessions" "$SESSION_ROOT/windows"
+}
+
+validate_session_id() {
+  local session_id="$1"
+  if [[ ! "$session_id" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "Invalid session id: $session_id" >&2
+    return 2
+  fi
+}
+
+session_data_dir_for() {
+  local session_id="$1"
+
+  if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+    if [[ -z "$session_id" || "$session_id" == "default" ]]; then
+      echo "$EXPLICIT_SESSION_DIR"
+      return 0
+    fi
+
+    echo "$EXPLICIT_SESSION_DIR/$session_id"
+    return 0
+  fi
+
+  echo "$SESSION_ROOT/sessions/$session_id"
+}
+
+create_session_id() {
+  local command_name="${1:-session}"
+  local stamp="${EPOCHSECONDS:-$(date +%s)}"
+  local base="${command_name:t:l}"
+  base="${base//[^A-Za-z0-9._-]/-}"
+  base="${base:-session}"
+  echo "${base}-${stamp}-${$}-${RANDOM}"
+}
+
+window_pid_file_for() {
+  local kind="$1"
+  local session_id="${2:-}"
+
+  if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+    if [[ -z "$session_id" ]]; then
+      echo "$EXPLICIT_SESSION_DIR/${kind}.pid"
+      return 0
+    fi
+
+    echo "$EXPLICIT_SESSION_DIR/${kind}-${session_id}.pid"
+    return 0
+  fi
+
+  mkdir -p "$SESSION_ROOT/windows"
+  if [[ -z "$session_id" ]]; then
+    echo "$SESSION_ROOT/windows/${kind}.pid"
+    return 0
+  fi
+
+  echo "$SESSION_ROOT/windows/${kind}-${session_id}.pid"
+}
+
+refresh_session_index() {
+  if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+    return 0
+  fi
+
+  ensure_session_dir
+  python3 "$SESSION_MANAGER" refresh "$SESSION_ROOT" >/dev/null
+}
+
+session_manager_root() {
+  if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+    echo "$EXPLICIT_SESSION_DIR"
+    return 0
+  fi
+
+  echo "$SESSION_ROOT"
+}
+
+resolve_managed_session_id() {
+  local selector="${1:-latest}"
+  python3 "$SESSION_MANAGER" resolve "$SESSION_ROOT" "$selector"
+}
+
+session_title_for() {
+  local base_title="$1"
+  local session_id="${2:-}"
+
+  if [[ -z "$session_id" ]]; then
+    echo "$base_title"
+    return 0
+  fi
+
+  echo "$base_title [$session_id]"
+}
+
+build_web_url() {
+  local port="$1"
+  local mode="${2:-full}"
+  local theme="${3:-}"
+  local session_id="${4:-}"
+  local url sep
+
+  url="$(server_url_for "$port")"
+  sep="?"
+
+  if [[ "$mode" == "sidecar" ]]; then
+    url="${url}${sep}mode=sidecar"
+    sep="&"
+  fi
+
+  if [[ -n "$theme" ]]; then
+    url="${url}${sep}theme=${theme}"
+    sep="&"
+  fi
+
+  if [[ -n "$session_id" ]]; then
+    url="${url}${sep}session=${session_id}"
+  fi
+
+  echo "$url"
 }
 
 port_is_listening() {
@@ -71,12 +204,15 @@ server_url_for() {
 sidecar_url_for() {
   local port="$1"
   local theme="${2:-}"
-  local url
-  url="$(server_url_for "$port")?mode=sidecar"
-  if [[ -n "$theme" ]]; then
-    url="${url}&theme=${theme}"
-  fi
-  echo "$url"
+  local session_id="${3:-}"
+  build_web_url "$port" "sidecar" "$theme" "$session_id"
+}
+
+preview_url_for() {
+  local port="$1"
+  local theme="${2:-}"
+  local session_id="${3:-}"
+  build_web_url "$port" "full" "$theme" "$session_id"
 }
 
 preview_server_responds() {
@@ -115,8 +251,8 @@ ensure_window_binary() {
 
 ensure_preview_server() {
   local port="$1"
-  local server_log="$SESSION_DIR/preview-server.log"
-  local server_pid_file="$SESSION_DIR/preview-server.pid"
+  local server_log="$SESSION_ROOT/preview-server.log"
+  local server_pid_file="$SESSION_ROOT/preview-server.pid"
 
   ensure_session_dir
 
@@ -161,9 +297,10 @@ start_native_window() {
       echo "${kind} window already running at $url"
       return 0
     fi
+    rm -f "$pid_file"
   fi
 
-  "$WINDOW_BIN" --url "$url" --width "$width" --height "$height" --title "$title" --floating "$floating" >/dev/null 2>&1 &
+  "$WINDOW_BIN" --url "$url" --width "$width" --height "$height" --title "$title" --floating "$floating" --pid-file "$pid_file" >/dev/null 2>&1 &
   echo $! > "$pid_file"
   echo "Started ${kind} window at $url"
 }
@@ -171,19 +308,20 @@ start_native_window() {
 start_sidecar() {
   local port="$1"
   local theme="${2:-}"
+  local session_id="${3:-}"
   local url
 
   ensure_session_dir
   ensure_preview_server "$port"
 
-  url="$(sidecar_url_for "$port" "$theme")"
+  url="$(sidecar_url_for "$port" "$theme" "$session_id")"
   start_native_window \
     "sidecar" \
     "$url" \
-    "$SESSION_DIR/sidecar.pid" \
+    "$(window_pid_file_for "sidecar" "$session_id")" \
     "${TERMATH_SIDECAR_WIDTH:-420}" \
     "${TERMATH_SIDECAR_HEIGHT:-860}" \
-    "termath Sidecar" \
+    "$(session_title_for "termath Sidecar" "$session_id")" \
     "true"
 }
 
@@ -191,6 +329,7 @@ sidecar_surface_command() {
   local port="$1"
   local open_mode="$2"
   local theme="${3:-}"
+  local session_id="${4:-}"
   local url
 
   case "$open_mode" in
@@ -202,13 +341,13 @@ sidecar_surface_command() {
       ;;
   esac
 
-  url="$(sidecar_url_for "$port" "$theme")"
+  url="$(sidecar_url_for "$port" "$theme" "$session_id")"
 
   ensure_preview_server "$port"
 
   case "$open_mode" in
     window)
-      start_sidecar "$port" "$theme"
+      start_sidecar "$port" "$theme" "$session_id"
       ;;
     browser)
       open_browser_url "$url"
@@ -221,22 +360,20 @@ sidecar_surface_command() {
 start_preview_window() {
   local port="$1"
   local theme="${2:-}"
+  local session_id="${3:-}"
   local url
 
   ensure_session_dir
   ensure_preview_server "$port"
 
-  url="$(server_url_for "$port")"
-  if [[ -n "$theme" ]]; then
-    url="${url}?theme=${theme}"
-  fi
+  url="$(preview_url_for "$port" "$theme" "$session_id")"
   start_native_window \
     "preview" \
     "$url" \
-    "$SESSION_DIR/preview-window.pid" \
+    "$(window_pid_file_for "preview-window" "$session_id")" \
     "${TERMATH_PREVIEW_WIDTH:-1180}" \
     "${TERMATH_PREVIEW_HEIGHT:-860}" \
-    "termath Preview" \
+    "$(session_title_for "termath Preview" "$session_id")" \
     "false"
 }
 
@@ -244,10 +381,16 @@ preview_command() {
   local port="$DEFAULT_PORT"
   local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
   local theme="${TERMATH_THEME:-}"
+  local session_selector="${TERMATH_SESSION_ID:-}"
+  local session_id=""
   local url
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --session)
+        session_selector="$2"
+        shift 2
+        ;;
       --port)
         port="$2"
         shift 2
@@ -272,7 +415,21 @@ preview_command() {
     esac
   done
 
-  url="$(server_url_for "$port")"
+  if [[ -n "$session_selector" ]]; then
+    case "$session_selector" in
+      latest|active)
+        if [[ -z "$EXPLICIT_SESSION_DIR" ]]; then
+          session_id="$(resolve_managed_session_id "$session_selector" 2>/dev/null || true)"
+        fi
+        ;;
+      *)
+        validate_session_id "$session_selector" || return $?
+        session_id="$session_selector"
+        ;;
+    esac
+  fi
+
+  url="$(preview_url_for "$port" "$theme" "$session_id")"
 
   case "$open_mode" in
     window|browser|none)
@@ -296,16 +453,12 @@ preview_command() {
 
   case "$open_mode" in
     window)
-      start_preview_window "$port" "$theme"
+      start_preview_window "$port" "$theme" "$session_id"
       return 0
       ;;
     browser)
       ensure_preview_server "$port"
-      if [[ -n "$theme" ]]; then
-        open_browser_url "${url}?theme=${theme}"
-      else
-        open_browser_url "$url"
-      fi
+      open_browser_url "$url"
       return 0
       ;;
     none)
@@ -323,9 +476,15 @@ sidecar_command() {
   local port="$DEFAULT_PORT"
   local open_mode="${TERMATH_SIDECAR_OPEN_MODE:-window}"
   local theme="${TERMATH_THEME:-}"
+  local session_selector="${TERMATH_SESSION_ID:-}"
+  local session_id=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --session)
+        session_selector="$2"
+        shift 2
+        ;;
       --port)
         port="$2"
         shift 2
@@ -349,12 +508,27 @@ sidecar_command() {
     esac
   done
 
-  sidecar_surface_command "$port" "$open_mode" "$theme"
+  if [[ -n "$session_selector" ]]; then
+    case "$session_selector" in
+      latest|active)
+        if [[ -z "$EXPLICIT_SESSION_DIR" ]]; then
+          session_id="$(resolve_managed_session_id "$session_selector" 2>/dev/null || true)"
+        fi
+        ;;
+      *)
+        validate_session_id "$session_selector" || return $?
+        session_id="$session_selector"
+        ;;
+    esac
+  fi
+
+  sidecar_surface_command "$port" "$open_mode" "$theme" "$session_id"
 }
 
 attach_command() {
   local surface="sidecar"
   local profile_name=""
+  local session_id="${TERMATH_SESSION_ID:-}"
   local port="$DEFAULT_PORT"
   local theme="${TERMATH_THEME:-}"
   local open_mode="${TERMATH_PREVIEW_OPEN_MODE:-window}"
@@ -367,6 +541,10 @@ attach_command() {
         ;;
       --profile)
         profile_name="$2"
+        shift 2
+        ;;
+      --session)
+        session_id="$2"
         shift 2
         ;;
       --port)
@@ -405,22 +583,23 @@ attach_command() {
     profile_name="$(profile_name_for_command "$1")"
   fi
 
+  if [[ -z "$session_id" ]]; then
+    session_id="$(create_session_id "$1")"
+  fi
+  validate_session_id "$session_id" || return $?
+
   case "$surface" in
     sidecar)
-      sidecar_surface_command "$port" "$open_mode" "$theme"
+      sidecar_surface_command "$port" "$open_mode" "$theme" "$session_id"
       ;;
     preview)
       ensure_preview_server "$port"
       case "$open_mode" in
         window)
-          start_preview_window "$port" "$theme"
+          start_preview_window "$port" "$theme" "$session_id"
           ;;
         browser)
-          if [[ -n "$theme" ]]; then
-            open_browser_url "$(server_url_for "$port")?theme=${theme}"
-          else
-            open_browser_url "$(server_url_for "$port")"
-          fi
+          open_browser_url "$(preview_url_for "$port" "$theme" "$session_id")"
           ;;
         none)
           ;;
@@ -436,11 +615,13 @@ attach_command() {
       ;;
   esac
 
-  run_command --profile "$profile_name" -- "$@"
+  run_command --profile "$profile_name" --session "$session_id" -- "$@"
 }
 
 run_command() {
   local profile_name=""
+  local session_id="${TERMATH_SESSION_ID:-}"
+  local session_dir=""
   local profile_path
   local raw_log preview_md status_json math_json
 
@@ -448,6 +629,10 @@ run_command() {
     case "$1" in
       --profile)
         profile_name="$2"
+        shift 2
+        ;;
+      --session)
+        session_id="$2"
         shift 2
         ;;
       --)
@@ -473,14 +658,31 @@ run_command() {
     profile_name="$(profile_name_for_command "$1")"
   fi
 
+  case "$session_id" in
+    latest|active)
+      echo "run requires a concrete session id, not $session_id" >&2
+      return 2
+      ;;
+    "")
+      if [[ -n "$EXPLICIT_SESSION_DIR" ]]; then
+        session_id="default"
+      else
+        session_id="$(create_session_id "$1")"
+      fi
+      ;;
+  esac
+
+  validate_session_id "$session_id" || return $?
   profile_path="$(profile_path_for "$profile_name")"
+  session_dir="$(session_data_dir_for "$session_id")"
+  TERMATH_ACTIVE_SESSION_DIR="$session_dir"
 
   ensure_session_dir
-  TERMATH_RUN_FIFO="$SESSION_DIR/live.pipe"
-  raw_log="$SESSION_DIR/raw.typescript"
-  preview_md="$SESSION_DIR/preview.md"
-  status_json="$SESSION_DIR/status.json"
-  math_json="$SESSION_DIR/math.json"
+  TERMATH_RUN_FIFO="$session_dir/live.pipe"
+  raw_log="$session_dir/raw.typescript"
+  preview_md="$session_dir/preview.md"
+  status_json="$session_dir/status.json"
+  math_json="$session_dir/math.json"
 
   rm -f "$TERMATH_RUN_FIFO"
   mkfifo "$TERMATH_RUN_FIFO"
@@ -495,21 +697,33 @@ run_command() {
     if [[ -n "$TERMATH_RUN_FIFO" ]]; then
       rm -f "$TERMATH_RUN_FIFO"
     fi
+    TERMATH_RUN_FIFO=""
+    TERMATH_ACTIVE_SESSION_DIR=""
     return "$exit_code"
   }
   trap cleanup EXIT INT TERM
 
-  python3 "$ROOT/bin/stream_to_markdown.py" "$TERMATH_RUN_FIFO" "$preview_md" "$status_json" "$raw_log" "$math_json" "$profile_path" "$@" &
+  python3 "$ROOT/bin/stream_to_markdown.py" "$TERMATH_RUN_FIFO" "$preview_md" "$status_json" "$raw_log" "$math_json" "$profile_path" "$session_id" "$@" &
   TERMATH_PARSER_PID=$!
+  refresh_session_index
 
+  echo "Session: $session_id"
   echo "Profile: $profile_name"
   echo "Live transcript: $preview_md"
   echo "Math feed: $math_json"
-  echo "Browser preview: $(server_url_for "$DEFAULT_PORT")"
-  echo "Sidecar preview: $(sidecar_url_for "$DEFAULT_PORT")"
+  echo "Browser preview: $(preview_url_for "$DEFAULT_PORT" "" "$session_id")"
+  echo "Sidecar preview: $(sidecar_url_for "$DEFAULT_PORT" "" "$session_id")"
   echo
 
-  script -qF "$TERMATH_RUN_FIFO" "$@"
+  local script_status=0
+  script -qF "$TERMATH_RUN_FIFO" "$@" || script_status=$?
+
+  if [[ -n "$TERMATH_PARSER_PID" ]]; then
+    wait "$TERMATH_PARSER_PID" >/dev/null 2>&1 || true
+    TERMATH_PARSER_PID=""
+  fi
+  refresh_session_index
+  return "$script_status"
 }
 
 profiles_command() {
@@ -527,6 +741,26 @@ profiles_command() {
         return 2
       fi
       cat "$(profile_path_for "$2")"
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+sessions_command() {
+  local action="${1:-list}"
+  local manager_root
+
+  manager_root="$(session_manager_root)"
+
+  case "$action" in
+    list)
+      python3 "$SESSION_MANAGER" list "$manager_root"
+      ;;
+    clean)
+      python3 "$SESSION_MANAGER" clean "$manager_root"
       ;;
     *)
       usage
@@ -559,6 +793,9 @@ main() {
       ;;
     profiles)
       profiles_command "$@"
+      ;;
+    sessions)
+      sessions_command "$@"
       ;;
     *)
       usage

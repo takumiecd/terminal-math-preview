@@ -18,9 +18,11 @@ let selectedFormulaId = null;
 let frozenFormulaId = null;
 let statusOverride = null;
 let statusOverrideUntil = 0;
+let resolvedSessionId = null;
 
 const params = new URLSearchParams(window.location.search);
 const mode = params.get('mode') === 'sidecar' ? 'sidecar' : 'full';
+const fixedSessionId = params.get('session');
 const THEME_STORAGE_KEY = 'terminal-math-preview.theme';
 const THEME_ORDER = ['system', 'dark', 'light'];
 const FORMULA_ORDER_STORAGE_KEY = 'terminal-math-preview.formula-order';
@@ -479,17 +481,49 @@ async function fetchJson(path) {
   return JSON.parse(await fetchText(path));
 }
 
+function sessionBasePath(sessionId) {
+  if (!sessionId) {
+    return '/session';
+  }
+
+  return `/session/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+async function resolveSessionId() {
+  if (fixedSessionId) {
+    return fixedSessionId;
+  }
+
+  const index = await fetchJson('/session/index.json');
+  return index.active_session || index.latest_session || null;
+}
+
 async function refresh() {
   try {
+    const sessionId = await resolveSessionId();
+    if (!sessionId) {
+      throw new Error('no-session');
+    }
+
+    if (sessionId !== resolvedSessionId) {
+      resolvedSessionId = sessionId;
+      lastMarkdown = '';
+      lastMathSignature = '';
+      currentFormulaItems = [];
+      selectedFormulaId = null;
+      frozenFormulaId = null;
+    }
+
+    const basePath = sessionBasePath(sessionId);
     const [statusPayload, mathPayload, markdown] = await Promise.all([
-      fetchJson('/session/status.json'),
-      fetchJson('/session/math.json'),
-      mode === 'full' ? fetchText('/session/preview.md') : Promise.resolve('')
+      fetchJson(`${basePath}/status.json`),
+      fetchJson(`${basePath}/math.json`),
+      mode === 'full' ? fetchText(`${basePath}/preview.md`) : Promise.resolve('')
     ]);
 
     const parsedStatus = statusPayload;
     const command = Array.isArray(parsedStatus.command) ? parsedStatus.command.join(' ') : 'unknown';
-    commandLine.textContent = command;
+    commandLine.textContent = `Session ${sessionId}: ${command}`;
     statusLine.textContent = `Updated ${new Date(parsedStatus.updated_at * 1000).toLocaleTimeString()}`;
 
     if (mode === 'full' && markdown !== lastMarkdown) {

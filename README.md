@@ -15,17 +15,21 @@ terminal while giving you a proper math rendering surface next to it.
 ## CLI overview
 
 - `termath attach --surface <sidecar|preview> --profile <name> -- <command> [args...]`
-  Starts a display surface and the wrapped command together. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
+  Starts a display surface and the wrapped command together. Each attach/run can live in its own session, so multiple previews can stay separated. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
 - `termath preview`
-  Starts the local browser preview server on `127.0.0.1:8765`.
+  Starts the local browser preview server on `127.0.0.1:8765`. Add `--session <id>` to lock the window/browser to one session.
 - `termath sidecar`
-  Starts the native macOS sidecar window and ensures the preview server is available.
+  Starts the native macOS sidecar window and ensures the preview server is available. Add `--session <id>` to lock the window/browser to one session.
 - `termath run --profile <name> -- <command> [args...]`
-  Wraps an AI CLI or any other command in PTY capture and updates the live transcript. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
+  Wraps an AI CLI or any other command in PTY capture and updates the live transcript. Use `--session <id>` to keep concurrent runs separated. If the command name matches a built-in profile such as `codex`, that profile is used automatically.
 - `termath profiles list`
   Lists built-in profiles.
 - `termath profiles show <name>`
   Prints the profile JSON for inspection.
+- `termath sessions list`
+  Lists known sessions and whether they are still running.
+- `termath sessions clean`
+  Deletes ended session directories and rebuilds the session index.
 
 Built-in profiles:
 
@@ -42,6 +46,13 @@ The shortest daily workflow is:
 
 ```sh
 ./bin/termath attach -- codex
+```
+
+If you want two independent windows at the same time, give them explicit session ids:
+
+```sh
+./bin/termath attach --session codex-a -- codex
+./bin/termath attach --session codex-b -- codex
 ```
 
 If you want the full preview instead of the math-only sidecar:
@@ -66,6 +77,13 @@ If you want the browser explicitly:
 
 ```sh
 ./bin/termath preview --open browser
+```
+
+If you want to reopen a specific finished or running session:
+
+```sh
+./bin/termath preview --session codex-a
+./bin/termath sidecar --session codex-a
 ```
 
 If you only want the server without opening anything:
@@ -102,6 +120,13 @@ Then, in your terminal:
 
 ```sh
 ./bin/termath run -- codex
+```
+
+To inspect or clean old sessions:
+
+```sh
+./bin/termath sessions list
+./bin/termath sessions clean
 ```
 
 Generic command example:

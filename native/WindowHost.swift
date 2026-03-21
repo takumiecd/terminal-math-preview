@@ -8,6 +8,7 @@ struct WindowOptions {
     let height: CGFloat
     let title: String
     let floating: Bool
+    let pidFile: String?
 }
 
 func parseOptions() -> WindowOptions {
@@ -17,6 +18,7 @@ func parseOptions() -> WindowOptions {
     var height: CGFloat = 860
     var title = "termath Sidecar"
     var floating = true
+    var pidFile: String?
 
     var index = 1
     while index < args.count {
@@ -46,6 +48,11 @@ func parseOptions() -> WindowOptions {
             index += 2
             continue
         }
+        if arg == "--pid-file", index + 1 < args.count {
+            pidFile = args[index + 1]
+            index += 2
+            continue
+        }
         index += 1
     }
 
@@ -54,7 +61,7 @@ func parseOptions() -> WindowOptions {
         exit(2)
     }
 
-    return WindowOptions(url: url, width: width, height: height, title: title, floating: floating)
+    return WindowOptions(url: url, width: width, height: height, title: title, floating: floating, pidFile: pidFile)
 }
 
 final class WindowBridge: NSObject, WKScriptMessageHandler {
@@ -170,8 +177,18 @@ final class WindowAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         true
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        removePidFile()
+    }
+
     func windowWillClose(_ notification: Notification) {
+        removePidFile()
         NSApp.terminate(nil)
+    }
+
+    private func removePidFile() {
+        guard let pidFile = options.pidFile, !pidFile.isEmpty else { return }
+        try? FileManager.default.removeItem(atPath: pidFile)
     }
 }
 

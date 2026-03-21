@@ -13,7 +13,9 @@ SCRIPT = ROOT / "bin" / "stream_to_markdown.py"
 PROFILES = ROOT / "profiles"
 
 
-def run_capture(payload: str, command: str = "demo-command", profile_name: str = "default") -> tuple[str, dict, dict, str]:
+def run_capture(
+    payload: str, command: str = "demo-command", profile_name: str = "default", session_id: str = "default"
+) -> tuple[str, dict, dict, str]:
     with tempfile.TemporaryDirectory(prefix="terminal-math-preview-") as tmp:
         tmpdir = Path(tmp)
         fifo = tmpdir / "live.pipe"
@@ -35,6 +37,7 @@ def run_capture(payload: str, command: str = "demo-command", profile_name: str =
                 str(raw),
                 str(math),
                 str(profile),
+                session_id,
                 command,
             ]
         )
@@ -62,6 +65,7 @@ def test_basic_capture() -> None:
     assert "\x1b[31m" not in text, text
     assert "Session ended." in text, text
 
+    assert status_payload["session_id"] == "default", status_payload
     assert status_payload["command"] == ["demo-command"], status_payload
     assert status_payload["profile"] == "default", status_payload
     assert status_payload["math_count"] == 2, status_payload

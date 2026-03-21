@@ -68,7 +68,9 @@ def test_run_writes_session_outputs() -> None:
         math = json.loads((session_dir / "math.json").read_text(encoding="utf-8"))
 
         assert "Profile: `default`" in preview, preview
+        assert status["session_id"] == "default", status
         assert status["profile"] == "default", status
+        assert status["running"] is False, status
         assert math["profile"] == "default", math
         assert math["item_count"] == 1, math
         assert math["latest"]["source"] == "$e^{i\\pi}+1=0$", math
@@ -209,6 +211,77 @@ def test_attach_sidecar_none_writes_session_outputs() -> None:
         assert math["latest"]["source"] == "$\\frac{d}{dx}\\sin x = \\cos x$", math
 
 
+def test_managed_sessions_store_outputs_in_separate_directories() -> None:
+    with tempfile.TemporaryDirectory(prefix="termath-managed-sessions-") as tmp:
+        session_root = Path(tmp) / "session-root"
+        env = os.environ.copy()
+        env.pop("TERMATH_SESSION_DIR", None)
+        env["TERMATH_SESSION_ROOT"] = str(session_root)
+
+        run_termath(
+            "run",
+            "--session",
+            "alpha",
+            "--profile",
+            "default",
+            "--",
+            "python3",
+            "-c",
+            'print("$x^2$")',
+            env=env,
+        )
+        run_termath(
+            "run",
+            "--session",
+            "beta",
+            "--profile",
+            "default",
+            "--",
+            "python3",
+            "-c",
+            'print("$y^2$")',
+            env=env,
+        )
+
+        alpha_math = json.loads((session_root / "sessions" / "alpha" / "math.json").read_text(encoding="utf-8"))
+        beta_math = json.loads((session_root / "sessions" / "beta" / "math.json").read_text(encoding="utf-8"))
+        index = json.loads((session_root / "index.json").read_text(encoding="utf-8"))
+
+        assert alpha_math["latest"]["source"] == "$x^2$", alpha_math
+        assert beta_math["latest"]["source"] == "$y^2$", beta_math
+        assert index["session_count"] == 2, index
+        assert index["latest_session"] == "beta", index
+        assert {session["id"] for session in index["sessions"]} == {"alpha", "beta"}, index
+
+
+def test_sessions_clean_removes_ended_managed_sessions() -> None:
+    with tempfile.TemporaryDirectory(prefix="termath-session-clean-") as tmp:
+        session_root = Path(tmp) / "session-root"
+        env = os.environ.copy()
+        env.pop("TERMATH_SESSION_DIR", None)
+        env["TERMATH_SESSION_ROOT"] = str(session_root)
+
+        run_termath(
+            "run",
+            "--session",
+            "alpha",
+            "--profile",
+            "default",
+            "--",
+            "python3",
+            "-c",
+            'print("$x$")',
+            env=env,
+        )
+
+        cleaned = run_termath("sessions", "clean", env=env)
+
+        assert "Removed 1 ended session(s)." in cleaned.stdout, cleaned.stdout
+        assert not (session_root / "sessions" / "alpha").exists()
+        index = json.loads((session_root / "index.json").read_text(encoding="utf-8"))
+        assert index["session_count"] == 0, index
+
+
 def test_preview_reuses_existing_termath_server() -> None:
     try:
         port = free_port()
@@ -292,6 +365,8 @@ def main() -> int:
     test_attach_preview_none_writes_session_outputs()
     test_attach_uses_matching_profile_name_implicitly()
     test_attach_sidecar_none_writes_session_outputs()
+    test_managed_sessions_store_outputs_in_separate_directories()
+    test_sessions_clean_removes_ended_managed_sessions()
     test_preview_reuses_existing_termath_server()
     test_preview_fails_when_port_belongs_to_other_process()
     test_preview_rejects_unknown_open_mode()

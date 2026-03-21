@@ -474,23 +474,34 @@ def write_math_feed(
 
 
 def write_status(
-    path: Path, command: List[str], profile: dict, preview_path: Path, math_path: Path, math_count: int
+    path: Path,
+    session_id: str,
+    command: List[str],
+    profile: dict,
+    preview_path: Path,
+    math_path: Path,
+    math_count: int,
+    running: bool,
+    ended_at: Optional[float] = None,
 ) -> None:
     payload = {
+        "session_id": session_id,
         "command": command,
         "profile": profile["name"],
         "preview": str(preview_path),
         "math": str(math_path),
         "math_count": math_count,
         "updated_at": time.time(),
+        "running": running,
+        "ended_at": ended_at,
     }
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
-    if len(sys.argv) < 7:
+    if len(sys.argv) < 8:
         print(
-            "usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG MATH_JSON PROFILE_JSON COMMAND...",
+            "usage: stream_to_markdown.py FIFO PREVIEW_MD STATUS_JSON RAW_LOG MATH_JSON PROFILE_JSON SESSION_ID COMMAND...",
             file=sys.stderr,
         )
         return 2
@@ -501,7 +512,8 @@ def main() -> int:
     raw_log_path = Path(sys.argv[4])
     math_path = Path(sys.argv[5])
     profile_path = Path(sys.argv[6])
-    command = sys.argv[7:]
+    session_id = sys.argv[7]
+    command = sys.argv[8:]
     profile = load_profile(profile_path)
 
     preview_path.parent.mkdir(parents=True, exist_ok=True)
@@ -513,7 +525,7 @@ def main() -> int:
         f"# termath transcript\n\nCommand: `{' '.join(command)}`\n\nProfile: `{profile['name']}`\n\n---\n\n"
     )
     preview_path.write_text(text_state, encoding="utf-8")
-    write_status(status_path, command, profile, preview_path, math_path, 0)
+    write_status(status_path, session_id, command, profile, preview_path, math_path, 0, True)
     screen = TerminalScreen()
     math_items: List[dict] = []
     next_math_id = 1
@@ -552,7 +564,7 @@ def main() -> int:
                 math_items,
                 next_math_id,
             )
-            write_status(status_path, command, profile, preview_path, math_path, len(items))
+            write_status(status_path, session_id, command, profile, preview_path, math_path, len(items), True)
 
     if pending_cr:
         newline = text_state.rfind("\n")
@@ -568,7 +580,17 @@ def main() -> int:
         math_items,
         next_math_id,
     )
-    write_status(status_path, command, profile, preview_path, math_path, len(items))
+    write_status(
+        status_path,
+        session_id,
+        command,
+        profile,
+        preview_path,
+        math_path,
+        len(items),
+        False,
+        time.time(),
+    )
     return 0
 
 
