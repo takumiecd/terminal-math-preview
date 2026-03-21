@@ -134,13 +134,12 @@ def test_codex_plain_bracket_math_is_detected() -> None:
     assert math_payload["latest"]["source"] == "\\[\nu_i=\\sum_j w_j x_j \\kappa(\\Delta_{ij})\n\\]", math_payload
 
 
-def test_codex_inline_plain_bracket_math_is_detected() -> None:
-    payload = "[\n  y = x W^\\top + b\n]\n[\n  y = x W^\\top + b\n]\n  [ y = x W^\\top + b ]\n"
-    _, status_payload, math_payload, _ = run_capture(payload, command="codex-inline-bracket-demo", profile_name="codex")
+def test_plain_bracket_arrays_are_not_detected() -> None:
+    payload = "[\n  1, 2, 3\n]\n"
+    _, status_payload, math_payload, _ = run_capture(payload, command="array-bracket-demo", profile_name="codex")
 
-    assert status_payload["math_count"] == 3, status_payload
-    assert math_payload["item_count"] == 3, math_payload
-    assert math_payload["latest"]["source"] == "\\[\ny = x W^\\top + b\n\\]", math_payload
+    assert status_payload["math_count"] == 0, status_payload
+    assert math_payload["item_count"] == 0, math_payload
 
 
 def main() -> int:
@@ -150,7 +149,7 @@ def main() -> int:
     test_math_feed_tracks_current_screen_only()
     test_private_csi_sequences_do_not_crash_parser()
     test_codex_plain_bracket_math_is_detected()
-    test_codex_inline_plain_bracket_math_is_detected()
+    test_plain_bracket_arrays_are_not_detected()
     print("ok")
     return 0
 

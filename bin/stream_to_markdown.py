@@ -20,7 +20,6 @@ MATH_PATTERNS = [
     (re.compile(r"(?<![\\$])\$(?!\$)(?:\\\$|[^$\n])+(?<!\\)\$(?!\$)"), False),
 ]
 PLAIN_BRACKET_BLOCK_RE = re.compile(r"(?ms)(^|\n)(?P<indent>[ \t]*)\[\s*\n(?P<body>.+?)\n(?P=indent)\](?=\n|$)")
-PLAIN_BRACKET_INLINE_RE = re.compile(r"(?m)^(?P<indent>[ \t]*)\[(?P<body>[^\n\]]+)\](?=\n|$)")
 ANSI_FRAGMENT_RE = re.compile(r"^\\\[\d{1,3}(;\d{1,3})+")
 DEFAULT_MAX_CONTEXT_LENGTH = 180
 
@@ -101,7 +100,7 @@ def looks_noisy(text: str, profile: dict) -> bool:
 
 
 def looks_math_block(text: str) -> bool:
-    return bool(re.search(r"(\\[A-Za-z]+|[_^]|=)", text))
+    return bool(re.search(r"(\\[A-Za-z]+|[_^])", text))
 
 
 def normalize_plain_bracket_body(body: str) -> str:
@@ -115,22 +114,10 @@ def normalize_plain_bracket_body(body: str) -> str:
 
 
 def add_plain_bracket_matches(text: str, profile: dict, matches: List[dict]) -> None:
+    if profile["name"] != "codex":
+        return
+
     for match in PLAIN_BRACKET_BLOCK_RE.finditer(text):
-        body = normalize_plain_bracket_body(match.group("body"))
-        if not body or looks_noisy(body, profile) or not looks_math_block(body):
-            continue
-
-        source = "\\[\n" + body + "\n\\]"
-        matches.append(
-            {
-                "source": source,
-                "display": True,
-                "context": source,
-                "offset": match.start(),
-            }
-        )
-
-    for match in PLAIN_BRACKET_INLINE_RE.finditer(text):
         body = normalize_plain_bracket_body(match.group("body"))
         if not body or looks_noisy(body, profile) or not looks_math_block(body):
             continue
