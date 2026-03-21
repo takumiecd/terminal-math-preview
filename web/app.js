@@ -288,49 +288,92 @@ function toggleFreeze(id) {
   showStatus(frozenFormulaId === null ? 'Unfroze formula' : 'Froze formula');
 }
 
-function formulaActionsMarkup(item) {
-  const freezeLabel = item.id === frozenFormulaId ? 'Unfreeze' : 'Freeze';
-  const freezeClass = item.id === frozenFormulaId ? ' is-active' : '';
-  return `
-    <div class="formula-actions">
-      <button class="formula-action${freezeClass}" type="button" data-action="freeze" data-formula-id="${item.id}">${freezeLabel}</button>
-      <button class="formula-action" type="button" data-action="copy-latex" data-formula-id="${item.id}">LaTeX</button>
-      <button class="formula-action" type="button" data-action="copy-context" data-formula-id="${item.id}">Context</button>
-    </div>
-  `;
+function createFormulaActionButton(item, action, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'formula-action';
+  button.dataset.action = action;
+  button.dataset.formulaId = String(item.id);
+  button.textContent = label;
+  return button;
 }
 
-function formulaRowMarkup(item, { frozen = false } = {}) {
-  const selectedClass = item.id === selectedFormulaId ? ' is-selected' : '';
-  const frozenClass = frozen ? ' is-frozen' : '';
-  const frozenBadge = frozen ? '<span class="formula-badge is-frozen">Frozen</span>' : '';
+function createFormulaRowElement(item, { frozen = false } = {}) {
+  const article = document.createElement('article');
+  article.className = 'formula-row';
+  article.dataset.formulaId = String(item.id);
+  article.tabIndex = 0;
+  if (item.id === selectedFormulaId) {
+    article.classList.add('is-selected');
+  }
+  if (frozen) {
+    article.classList.add('is-frozen');
+  }
 
-  return `
-    <article class="formula-row${selectedClass}${frozenClass}" data-formula-id="${item.id}" tabindex="0">
-      <div class="formula-body">
-        <div class="formula-meta">${frozenBadge}</div>
-        <div class="formula-context">${escapeHtml(item.context || 'Formula')}</div>
-        <div class="formula-render">${item.source}</div>
-        <div class="formula-source">${escapeHtml(item.source)}</div>
-      </div>
-      ${formulaActionsMarkup(item)}
-    </article>
-  `;
+  const body = document.createElement('div');
+  body.className = 'formula-body';
+
+  const meta = document.createElement('div');
+  meta.className = 'formula-meta';
+  if (frozen) {
+    const badge = document.createElement('span');
+    badge.className = 'formula-badge is-frozen';
+    badge.textContent = 'Frozen';
+    meta.appendChild(badge);
+  }
+
+  const context = document.createElement('div');
+  context.className = 'formula-context';
+  context.textContent = item.context || 'Formula';
+
+  const render = document.createElement('div');
+  render.className = 'formula-render';
+  render.textContent = item.source;
+
+  const source = document.createElement('div');
+  source.className = 'formula-source';
+  source.textContent = item.source;
+
+  body.append(meta, context, render, source);
+
+  const actions = document.createElement('div');
+  actions.className = 'formula-actions';
+
+  const freezeButton = createFormulaActionButton(
+    item,
+    'freeze',
+    item.id === frozenFormulaId ? 'Unfreeze' : 'Freeze'
+  );
+  if (item.id === frozenFormulaId) {
+    freezeButton.classList.add('is-active');
+  }
+  actions.append(
+    freezeButton,
+    createFormulaActionButton(item, 'copy-latex', 'LaTeX'),
+    createFormulaActionButton(item, 'copy-context', 'Context')
+  );
+
+  article.append(body, actions);
+  return article;
 }
 
 function renderFrozenFormula(target, item) {
   if (!item) {
     target.classList.add('hidden');
-    target.innerHTML = '';
+    target.replaceChildren();
     return;
   }
 
   target.classList.remove('hidden');
-  target.innerHTML = `
-    <div class="frozen-slot-label">Frozen Formula</div>
-    <div class="frozen-slot-note">Held above while new formulas continue below.</div>
-    ${formulaRowMarkup(item, { frozen: true })}
-  `;
+  const label = document.createElement('div');
+  label.className = 'frozen-slot-label';
+  label.textContent = 'Frozen Formula';
+
+  const note = document.createElement('div');
+  note.className = 'frozen-slot-note';
+  note.textContent = 'Held above while new formulas continue below.';
+
+  target.replaceChildren(label, note, createFormulaRowElement(item, { frozen: true }));
 }
 
 function renderFormulaList(target, items, emptyText) {
@@ -341,7 +384,11 @@ function renderFormulaList(target, items, emptyText) {
   }
 
   target.className = target.id === 'math-list' ? 'math-list' : 'sidecar-history';
-  target.innerHTML = items.map((item) => formulaRowMarkup(item)).join('');
+  const fragment = document.createDocumentFragment();
+  items.forEach((item) => {
+    fragment.appendChild(createFormulaRowElement(item));
+  });
+  target.replaceChildren(fragment);
 }
 
 async function copyTextToClipboard(text) {
@@ -462,11 +509,38 @@ async function typesetFormulaPanels(includeTranscript = false) {
   await window.MathJax.typesetPromise(targets.filter(Boolean));
 }
 
-function escapeHtml(text) {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
+function sanitizeHtml(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+
+  const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta']);
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT);
+  const removals = [];
+
+  while (walker.nextNode()) {
+    const element = walker.currentNode;
+    const tagName = element.tagName.toLowerCase();
+    if (blockedTags.has(tagName)) {
+      removals.push(element);
+      continue;
+    }
+
+    [...element.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim().toLowerCase();
+      if (name.startsWith('on') || value.startsWith('javascript:')) {
+        element.removeAttribute(attribute.name);
+      }
+    });
+  }
+
+  removals.forEach((node) => node.remove());
+  return template.innerHTML;
+}
+
+function renderTranscript(markdown) {
+  rendered.className = 'content';
+  rendered.innerHTML = sanitizeHtml(marked.parse(markdown, { breaks: true, gfm: true }));
 }
 
 async function fetchText(path) {
@@ -528,8 +602,7 @@ async function refresh() {
 
     if (mode === 'full' && markdown !== lastMarkdown) {
       lastMarkdown = markdown;
-      rendered.className = 'content';
-      rendered.innerHTML = marked.parse(markdown, { breaks: true, gfm: true });
+      renderTranscript(markdown);
     }
 
     const mathSignature = JSON.stringify(mathPayload.items || []);

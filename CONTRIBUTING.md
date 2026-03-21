@@ -9,14 +9,16 @@ Changes should preserve these constraints:
 - keep the core workflow terminal-agnostic
 - keep `termath` as the single public CLI entrypoint
 - avoid adding heavy runtime dependencies
-- keep local-first usage working without a build step
+- keep local-first usage working without a separate manual build step
 
 ## Development
 
-Run the parser smoke test:
+Run the test suite:
 
 ```sh
+cargo build
 python3 tests/test_stream_to_markdown.py
+python3 tests/test_termath_cli.py
 ```
 
 Manual demo:

@@ -12,6 +12,16 @@ Terminal UIs are text-first. AI CLIs often emit useful math, but raw LaTeX is
 slow to parse during a live conversation. `termath` keeps the chat flow in the
 terminal while giving you a proper math rendering surface next to it.
 
+## Requirements
+
+- Rust toolchain
+- Python 3
+- `zsh`
+- macOS if you want the native AppKit sidecar window
+
+`./bin/termath` auto-builds the Rust core on first run, so there is no separate
+manual build step in the normal workflow.
+
 ## CLI overview
 
 - `termath attach --surface <sidecar|preview> --profile <name> -- <command> [args...]`
@@ -151,8 +161,10 @@ Generic command example:
 
 ## Design notes
 
-- The capture path uses `script -F` so the wrapped CLI stays interactive while
-  the transcript is mirrored live.
+- The public entrypoints are thin wrappers over a Rust core that owns CLI
+  orchestration, session management, transcript parsing, and feed generation.
+- The capture path uses `script` so the wrapped CLI stays interactive while the
+  transcript is mirrored live.
 - The parser is profile-driven, so transcript cleanup rules can vary by tool
   without changing the sidecar or web UI.
 - The rendering path uses MathJax because it is more tolerant of varied

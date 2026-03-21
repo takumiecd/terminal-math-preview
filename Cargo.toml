@@ -1,0 +1,8 @@
+[package]
+name = "termath"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "termath"
+path = "src/main.rs"
