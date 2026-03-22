@@ -4,7 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>termath Preview</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -51,7 +50,7 @@
       </section>
     </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/marked@16.3.0/lib/marked.umd.min.js"></script>
+    <script src="./vendor/marked.umd.js"></script>
     <script>
       window.MathJax = {
         tex: {
@@ -72,7 +71,7 @@
         }
       };
     </script>
-    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+    <script id="MathJax-script" async src="./vendor/mathjax/tex-svg.js"></script>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

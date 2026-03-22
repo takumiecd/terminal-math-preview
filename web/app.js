@@ -28,6 +28,8 @@ const elements = {
 
 const state = createAppState();
 const renderer = createRenderer(elements, state);
+let refreshInFlight = false;
+let refreshQueued = false;
 
 if (mode === 'sidecar') {
   document.body.classList.add('sidecar-mode');
@@ -321,6 +323,28 @@ async function refresh() {
   }
 }
 
+async function runRefreshCycle() {
+  if (refreshInFlight) {
+    refreshQueued = true;
+    return;
+  }
+
+  refreshInFlight = true;
+  try {
+    await refresh();
+  } finally {
+    refreshInFlight = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      queueMicrotask(() => {
+        void runRefreshCycle();
+      });
+    }
+  }
+}
+
 bindControls();
-refresh();
-window.setInterval(refresh, 800);
+void runRefreshCycle();
+window.setInterval(() => {
+  void runRefreshCycle();
+}, 800);

@@ -264,24 +264,45 @@ fn port_is_free(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StaticRoots {
+    web_root: PathBuf,
+    session_root: PathBuf,
+}
+
+impl StaticRoots {
+    fn from_paths(root: &Path, session_root: &Path) -> Self {
+        Self {
+            web_root: root.join("web"),
+            session_root: session_root.to_path_buf(),
+        }
+    }
+}
+
 fn serve_static_compat_main(args: &[String]) -> io::Result<i32> {
-    if args.len() != 2 {
-        eprintln!("usage: termath __serve-static PORT ROOT");
+    if args.len() != 2 && args.len() != 3 {
+        eprintln!("usage: termath __serve-static PORT ROOT [SESSION_ROOT]");
         return Ok(2);
     }
     let port = args[0]
         .parse::<u16>()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid port"))?;
-    serve_static_forever(port, Path::new(&args[1]))?;
+    let root = Path::new(&args[1]);
+    let session_root = args
+        .get(2)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("session"));
+    let static_roots = StaticRoots::from_paths(root, &session_root);
+    serve_static_forever(port, &static_roots)?;
     Ok(0)
 }
 
-fn serve_static_forever(port: u16, root: &Path) -> io::Result<()> {
+fn serve_static_forever(port: u16, roots: &StaticRoots) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     for stream in listener.incoming() {
         match stream {
             Ok(mut stream) => {
-                let _ = handle_static_request(&mut stream, root);
+                let _ = handle_static_request(&mut stream, roots);
             }
             Err(error) => {
                 eprintln!("{error}");
@@ -291,7 +312,7 @@ fn serve_static_forever(port: u16, root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn handle_static_request(stream: &mut TcpStream, root: &Path) -> io::Result<()> {
+fn handle_static_request(stream: &mut TcpStream, roots: &StaticRoots) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let mut buffer = [0_u8; 8192];
     let bytes_read = stream.read(&mut buffer)?;
@@ -317,7 +338,7 @@ fn handle_static_request(stream: &mut TcpStream, root: &Path) -> io::Result<()> 
         );
     }
 
-    let Some(path) = resolve_static_path(root, raw_target) else {
+    let Some(path) = resolve_static_path(roots, raw_target) else {
         return write_http_response(
             stream,
             "404 Not Found",
@@ -376,7 +397,7 @@ fn write_http_response(
     stream.flush()
 }
 
-fn resolve_static_path(root: &Path, request_target: &str) -> Option<PathBuf> {
+fn resolve_static_path(roots: &StaticRoots, request_target: &str) -> Option<PathBuf> {
     let path_part = request_target.split('?').next().unwrap_or("/");
     let decoded = percent_decode(path_part)?;
     let normalized = if decoded == "/" {
@@ -385,8 +406,17 @@ fn resolve_static_path(root: &Path, request_target: &str) -> Option<PathBuf> {
         decoded
     };
 
-    let mut resolved = root.to_path_buf();
-    for segment in normalized.trim_start_matches('/').split('/') {
+    let mut segments = normalized
+        .trim_start_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty());
+    let namespace = segments.next()?;
+    let mut resolved = match namespace {
+        "web" => roots.web_root.clone(),
+        "session" => roots.session_root.clone(),
+        _ => return None,
+    };
+    for segment in segments {
         if segment.is_empty() {
             continue;
         }
@@ -428,7 +458,11 @@ fn percent_decode(input: &str) -> Option<String> {
 }
 
 fn content_type_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|value| value.to_str()).unwrap_or("") {
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+    {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "js" => "application/javascript; charset=utf-8",
@@ -490,6 +524,7 @@ fn ensure_preview_server(context: &Context, port: u16) -> io::Result<()> {
             "__serve-static",
             &port.to_string(),
             context.root.to_str().unwrap_or("."),
+            context.session_root.to_str().unwrap_or("./session"),
         ])
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
@@ -1118,23 +1153,51 @@ fn exit_code(status: ExitStatus) -> i32 {
 mod tests {
     use super::*;
 
+    fn sample_roots() -> StaticRoots {
+        StaticRoots {
+            web_root: PathBuf::from("/tmp/termath-root/web"),
+            session_root: PathBuf::from("/tmp/termath-session"),
+        }
+    }
+
     #[test]
     fn resolve_static_path_maps_root_to_web_index() {
-        let root = Path::new("/tmp/termath-root");
+        let roots = sample_roots();
+        let expected = roots.web_root.join("index.html");
         assert_eq!(
-            resolve_static_path(root, "/").as_deref(),
-            Some(root.join("web/index.html").as_path())
+            resolve_static_path(&roots, "/").as_deref(),
+            Some(expected.as_path())
         );
     }
 
     #[test]
+    fn resolve_static_path_allows_web_and_session_namespaces_only() {
+        let roots = sample_roots();
+        let web_asset = roots.web_root.join("app.js");
+        let session_asset = roots.session_root.join("index.json");
+        assert_eq!(
+            resolve_static_path(&roots, "/web/app.js").as_deref(),
+            Some(web_asset.as_path())
+        );
+        assert_eq!(
+            resolve_static_path(&roots, "/session/index.json").as_deref(),
+            Some(session_asset.as_path())
+        );
+        assert!(resolve_static_path(&roots, "/.git/config").is_none());
+    }
+
+    #[test]
     fn resolve_static_path_rejects_parent_segments() {
-        let root = Path::new("/tmp/termath-root");
-        assert!(resolve_static_path(root, "/../../etc/passwd").is_none());
+        let roots = sample_roots();
+        assert!(resolve_static_path(&roots, "/../../etc/passwd").is_none());
+        assert!(resolve_static_path(&roots, "/session/%2e%2e/secrets.txt").is_none());
     }
 
     #[test]
     fn percent_decode_handles_spaces() {
-        assert_eq!(percent_decode("/session/a%20b").as_deref(), Some("/session/a b"));
+        assert_eq!(
+            percent_decode("/session/a%20b").as_deref(),
+            Some("/session/a b")
+        );
     }
 }

@@ -172,6 +172,8 @@ Generic command example:
   without changing the sidecar or web UI.
 - The rendering path uses MathJax because it is more tolerant of varied
   AI-generated LaTeX than terminal-native preview plugins.
+- Web rendering assets are vendored under `web/vendor`, so the preview stays
+  usable without a network connection.
 - The native window host is a local macOS shell around the same browser-based UI.
 
 ## Future work
