@@ -3,6 +3,40 @@ import { formulaById, orderedItems } from './state.js';
 
 export function createRenderer(elements, state) {
   const { rendered, mathList, mathFrozen, sidecarFrozen, sidecarHistory } = elements;
+  const allowedTags = new Set([
+    'a',
+    'blockquote',
+    'br',
+    'code',
+    'del',
+    'em',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'hr',
+    'li',
+    'ol',
+    'p',
+    'pre',
+    'strong',
+    'table',
+    'tbody',
+    'td',
+    'th',
+    'thead',
+    'tr',
+    'ul'
+  ]);
+  const blockedTags = new Set(['embed', 'iframe', 'link', 'meta', 'object', 'script', 'style']);
+  const allowedAttributes = new Map([
+    ['a', new Set(['href', 'title'])],
+    ['th', new Set(['align'])],
+    ['td', new Set(['align'])]
+  ]);
+  const allowedHrefProtocols = new Set(['http:', 'https:', 'mailto:']);
 
   function createFormulaActionButton(item, action, label) {
     const button = document.createElement('button');
@@ -107,32 +141,78 @@ export function createRenderer(elements, state) {
     target.replaceChildren(fragment);
   }
 
+  function sanitizeUrl(value) {
+    try {
+      const parsed = new URL(value, window.location.origin);
+      if (!allowedHrefProtocols.has(parsed.protocol)) {
+        return null;
+      }
+      return parsed.href;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function sanitizeElement(element) {
+    const tagName = element.tagName.toLowerCase();
+    if (blockedTags.has(tagName)) {
+      element.remove();
+      return;
+    }
+
+    [...element.childNodes].forEach((child) => {
+      sanitizeNode(child);
+    });
+
+    if (!allowedTags.has(tagName)) {
+      element.replaceWith(...element.childNodes);
+      return;
+    }
+
+    const allowedForTag = allowedAttributes.get(tagName) || new Set();
+    [...element.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      if (!allowedForTag.has(name)) {
+        element.removeAttribute(attribute.name);
+        return;
+      }
+
+      if (tagName === 'a' && name === 'href') {
+        const sanitized = sanitizeUrl(attribute.value.trim());
+        if (!sanitized) {
+          element.removeAttribute('href');
+          return;
+        }
+        element.setAttribute('href', sanitized);
+        element.setAttribute('rel', 'noreferrer noopener');
+      }
+    });
+  }
+
+  function sanitizeNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return;
+    }
+
+    if (node.nodeType === Node.COMMENT_NODE) {
+      node.remove();
+      return;
+    }
+
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      sanitizeElement(node);
+      return;
+    }
+
+    node.remove();
+  }
+
   function sanitizeHtml(html) {
     const template = document.createElement('template');
     template.innerHTML = html;
-
-    const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta']);
-    const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT);
-    const removals = [];
-
-    while (walker.nextNode()) {
-      const element = walker.currentNode;
-      const tagName = element.tagName.toLowerCase();
-      if (blockedTags.has(tagName)) {
-        removals.push(element);
-        continue;
-      }
-
-      [...element.attributes].forEach((attribute) => {
-        const name = attribute.name.toLowerCase();
-        const value = attribute.value.trim().toLowerCase();
-        if (name.startsWith('on') || value.startsWith('javascript:')) {
-          element.removeAttribute(attribute.name);
-        }
-      });
-    }
-
-    removals.forEach((node) => node.remove());
+    [...template.content.childNodes].forEach((node) => {
+      sanitizeNode(node);
+    });
     return template.innerHTML;
   }
 
